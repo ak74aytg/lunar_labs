@@ -22,7 +22,9 @@ internal class ScanAggregator {
     devices[address] =
         DiscoveredDevice(
             address = address,
-            name = name?.takeIf { it.isNotBlank() } ?: previous?.name,
+            // Some devices, the Lunar Discovery among them, end their name with a zero byte.
+            name =
+                name?.substringBefore('\u0000')?.takeIf { it.isNotBlank() } ?: previous?.name,
             rssi = rssi,
             serviceUuids = (previous?.serviceUuids.orEmpty() + serviceUuids).distinct(),
             connectable = connectable,

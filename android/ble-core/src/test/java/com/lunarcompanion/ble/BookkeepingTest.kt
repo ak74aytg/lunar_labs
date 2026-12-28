@@ -25,6 +25,14 @@ class BookkeepingTest {
   }
 
   @Test
+  fun `drops the zero byte that ends some names`() {
+    val devices = ScanAggregator()
+    devices.add("AA", "Watch\u0000", -60, emptyList(), true, 1)
+    devices.add("BB", "\u0000", -60, emptyList(), true, 1)
+    assertEquals(listOf("Watch", null), devices.drain().map { it.name })
+  }
+
+  @Test
   fun `refuses a sixth scan within thirty seconds`() {
     val limiter = ScanStartLimiter()
     repeat(5) { assertEquals(0, limiter.tryStart(it * 1_000L)) }

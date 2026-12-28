@@ -33,6 +33,7 @@ What is known about the watch is in [docs/protocol.md](docs/protocol.md).
 android/ble-core/   Kotlin library with all Bluetooth logic. No React Native dependency.
 android/protocol/   Records and exports raw observations (SQLite). Cannot reach Bluetooth.
 android/app/        Android app, and the bridge between ble-core and JavaScript.
+tools/              Extracts the watch's traffic from an Android Bluetooth log.
 src/ble/            Typed JavaScript client. No React components.
 src/protocol/       Access to the observations, and hex tools.
 src/hooks/          React state on top of the client.
@@ -68,7 +69,7 @@ Use a real phone: the Android emulator has no access to real Bluetooth devices.
 ## Checks
 
 ```bash
-npm run typecheck && npm run lint && npm test && npm run test:android
+npm run typecheck && npm run lint && npm test && npm run test:android && python3 tools/test_extract_watch_traffic.py
 ```
 
 ## Good to know
