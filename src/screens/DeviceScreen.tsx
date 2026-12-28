@@ -5,7 +5,13 @@ import { shortUuid, standardName } from '../ble/uuids';
 import { Button, Card, Text } from '../components/ui';
 import { useGatt, type ValueEntry } from '../hooks/useGatt';
 
-export function DeviceScreen({ connection }: { connection: ConnectionState }) {
+export function DeviceScreen({
+  connection,
+  onOpenLog,
+}: {
+  connection: ConnectionState;
+  onOpenLog: () => void;
+}) {
   const gatt = useGatt(connection.phase);
   const ready = connection.phase === 'READY';
   const deviceName = connection.name ?? 'Unnamed device';
@@ -45,6 +51,7 @@ export function DeviceScreen({ connection }: { connection: ConnectionState }) {
           onPress={() => BleClient.disconnect()}
         />
       </Card>
+      <Button secondary label="Observations" onPress={onOpenLog} />
       {gatt.servicesError && <Text tone="error">{gatt.servicesError}</Text>}
       {gatt.services.map(service => (
         <Card key={service.id}>
@@ -129,6 +136,11 @@ function Characteristic({
         </View>
       )}
       {error && <Text tone="error">{error}</Text>}
+      {characteristic.subscribed && values.length === 0 && (
+        <Text variant="small" tone="muted">
+          Listening. The device has not sent anything yet.
+        </Text>
+      )}
       {values.map((value, index) => (
         <Text key={`${value.atMs}-${values.length - index}`} variant="mono">
           {new Date(value.atMs).toLocaleTimeString()} {value.source}:{' '}

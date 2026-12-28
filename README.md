@@ -11,11 +11,11 @@ you choose, and shows what that device openly offers.
 
 | Phase | State |
 | --- | --- |
-| 1. Discovery, connection, services, reads, notifications | Implemented. Tested on Android 13 with a simulated peripheral, not yet with a real watch |
-| 2. Protocol investigation | Not started. Needs observations from the real watch |
-| 3. Connection, information, battery and diagnostics screens | Not started, apart from the two phase 1 screens |
+| 1. Discovery, connection, services, reads, notifications | Implemented, and working with a real watch |
+| 2. Protocol investigation | Started: recording, hex inspection and export. No command is understood yet |
+| 3. Connection, information, battery and diagnostics screens | Connection and diagnostics exist, information and battery do not |
 
-SQLite is planned but not included yet, because nothing is stored before phase 2.
+What is known about the watch is in [docs/protocol.md](docs/protocol.md).
 
 ## Rules the code follows
 
@@ -23,6 +23,7 @@ SQLite is planned but not included yet, because nothing is stored before phase 2
   is the standard notification switch (descriptor `0x2902`), after you confirm.
 - **Nothing happens by itself.** Values are read when you tap *Read*. Approved notifications are
   restored after a reconnection, until you stop them or disconnect.
+- **Recording is off until you start it.** Observations stay on the phone unless you share them.
 - **Unknown stays unknown.** Only UUIDs assigned by the Bluetooth SIG get a name. Vendor UUIDs and
   values are shown raw.
 
@@ -30,14 +31,16 @@ SQLite is planned but not included yet, because nothing is stored before phase 2
 
 ```
 android/ble-core/   Kotlin library with all Bluetooth logic. No React Native dependency.
+android/protocol/   Records and exports raw observations (SQLite). Cannot reach Bluetooth.
 android/app/        Android app, and the bridge between ble-core and JavaScript.
 src/ble/            Typed JavaScript client. No React components.
+src/protocol/       Access to the observations, and hex tools.
 src/hooks/          React state on top of the client.
-src/screens/        Discovery screen and device screen.
+src/screens/        Discovery, device and observations screens.
 ```
 
-`src/ble/NativeLunarBle.ts` defines the bridge. React Native generates the Kotlin base class of
-`LunarBleModule` from it, so the two sides cannot drift apart unnoticed.
+The two `Native*.ts` files define the bridge. React Native generates the Kotlin base classes of the
+bridge modules from them, so the two sides cannot drift apart unnoticed.
 
 ## Build and run
 

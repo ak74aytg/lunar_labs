@@ -8,7 +8,7 @@
     "start": "react-native start",
     "test": "jest",
     "typecheck": "tsc --noEmit",
-    "test:android": "cd android && ./gradlew :ble-core:testDebugUnitTest"
+    "test:android": "cd android && ./gradlew :ble-core:testDebugUnitTest :protocol:testDebugUnitTest"
   },
   "dependencies": {
     "react": "19.3.0",
@@ -41,7 +41,7 @@
   "codegenConfig": {
     "name": "LunarBleSpec",
     "type": "modules",
-    "jsSrcsDir": "src/ble",
+    "jsSrcsDir": "src",
     "android": {
       "javaPackageName": "com.lunarcompanion.bridge"
     }

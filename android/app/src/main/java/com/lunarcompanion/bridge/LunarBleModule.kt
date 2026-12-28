@@ -6,22 +6,25 @@ import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.WritableArray
-import com.facebook.react.bridge.WritableMap
 import com.lunarcompanion.ble.AdapterStatus
 import com.lunarcompanion.ble.BleErrorCode
 import com.lunarcompanion.ble.BleEventListener
-import com.lunarcompanion.ble.BleException
 import com.lunarcompanion.ble.BlePermissions
 import com.lunarcompanion.ble.ConnectionState
 import com.lunarcompanion.ble.DiscoveredDevice
 import com.lunarcompanion.ble.LunarBleClient
 import com.lunarcompanion.ble.ScanState
 import com.lunarcompanion.ble.SubscriptionChange
+import com.lunarcompanion.protocol.ObservationRecorder
+import com.lunarcompanion.protocol.toHex
 
 /** Translates between JavaScript and [LunarBleClient]. Holds no Bluetooth logic. */
-class LunarBleModule(context: ReactApplicationContext) :
+class LunarBleModule(
+    context: ReactApplicationContext,
+    private val recorder: ObservationRecorder,
+) :
     NativeLunarBleSpec(context), BleEventListener {
-  private val client = LunarBleClient(context, this)
+  private val client = LunarBleClient(context, RecordingListener(this, recorder))
 
   override fun invalidate() {
     client.close()
@@ -64,10 +67,21 @@ class LunarBleModule(context: ReactApplicationContext) :
       client.connectionState(promise.settle { it.toMap() })
 
   override fun getServices(promise: Promise) =
-      client.services(promise.settle { services -> services.toArray { it.toMap() } })
+      client.services(
+          promise.settle { services ->
+            recorder.onServices(describe(services))
+            services.toArray { it.toMap() }
+          }
+      )
 
   override fun readCharacteristic(characteristicId: String, promise: Promise) =
-      client.read(characteristicId, promise.settle { it.toHex() })
+      client.read(
+          characteristicId,
+          promise.settle {
+            recorder.onRead(characteristicId, it)
+            it.toHex()
+          },
+      )
 
   override fun subscribe(characteristicId: String, promise: Promise) =
       client.subscribe(characteristicId, promise.unit())
@@ -108,18 +122,3 @@ class LunarBleModule(context: ReactApplicationContext) :
     const val NAME = NativeLunarBleSpec.NAME
   }
 }
-
-private fun Promise.unit(): (Result<Unit>) -> Unit = settle { null }
-
-private fun <T> Promise.settle(convert: (T) -> Any?): (Result<T>) -> Unit = { result ->
-  result.fold(
-      { resolve(convert(it)) },
-      { error ->
-        val code = (error as? BleException)?.code ?: BleErrorCode.GATT_ERROR
-        reject(code.name, error.message ?: error.toString(), error)
-      },
-  )
-}
-
-private fun <T> List<T>.toArray(convert: (T) -> WritableMap): WritableArray =
-    Arguments.createArray().also { array -> forEach { array.pushMap(convert(it)) } }

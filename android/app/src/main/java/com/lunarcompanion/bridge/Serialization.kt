@@ -14,8 +14,6 @@ import com.lunarcompanion.ble.SubscriptionChange
 
 // Field names must match src/ble/NativeLunarBle.ts.
 
-internal fun ByteArray.toHex(): String = joinToString(" ") { "%02x".format(it) }
-
 internal fun AdapterStatus.toMap(): WritableMap = map {
   putBoolean("supported", supported)
   putBoolean("enabled", enabled)
