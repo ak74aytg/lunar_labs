@@ -78,3 +78,5 @@ yarn-error.log
 *.jsonl
 *btsnoop*
 bugreport*
+watch-traffic*
+__pycache__/
