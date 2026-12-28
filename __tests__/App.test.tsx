@@ -37,6 +37,29 @@ jest.mock('../src/ble/NativeLunarBle', () => ({
     return mockNative;
   },
 }));
+const mockLog = {
+  getStatus: jest.fn(async () => ({ recording: false, count: 1 })),
+  getLatest: jest.fn(async () => [
+    {
+      id: 1,
+      atMs: 0,
+      kind: 'NOTIFICATION',
+      characteristicId:
+        '0000ae00-0000-1000-8000-00805f9b34fb#0/0000ae02-0000-1000-8000-00805f9b34fb#5',
+      hex: '4c 44 00',
+    },
+  ]),
+  setRecording: jest.fn(async () => {}),
+  addNote: jest.fn(async () => {}),
+  clear: jest.fn(async () => {}),
+  share: jest.fn(async () => {}),
+};
+jest.mock('../src/protocol/NativeLunarObservations', () => ({
+  __esModule: true,
+  get default() {
+    return mockLog;
+  },
+}));
 jest.mock(
   'react-native-safe-area-context',
   () => require('react-native-safe-area-context/jest/mock').default,
@@ -168,4 +191,36 @@ test('returns to discovery with the reason when the connection is given up', asy
   });
   expect(text()).toContain('Find your watch');
   expect(text()).toContain('Connection lost');
+});
+
+test('records only when asked and shows raw packets', async () => {
+  await renderConnected();
+  await press('Observations');
+  expect(mockLog.setRecording).not.toHaveBeenCalled();
+  expect(text()).toContain('(unknown)');
+
+  await act(async () =>
+    app.root
+      .find(
+        n => n.props.accessibilityState?.expanded === false && n.props.onPress,
+      )
+      .props.onPress(),
+  );
+  expect(text()).toContain('LD.');
+  await press('Start recording');
+  expect(mockLog.setRecording).toHaveBeenCalledWith(true);
+
+  await press('Back');
+  expect(button('Read')).toBeTruthy();
+});
+
+test('deletes observations only after confirmation', async () => {
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  await render(usable);
+  await press('Observations');
+  await press('Delete all');
+  expect(mockLog.clear).not.toHaveBeenCalled();
+  const buttons = alert.mock.calls[alert.mock.calls.length - 1][2];
+  await act(async () => buttons?.[1].onPress?.());
+  expect(mockLog.clear).toHaveBeenCalled();
 });

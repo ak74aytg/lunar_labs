@@ -1,17 +1,21 @@
 import { useState } from 'react';
-import { FlatList, StyleSheet, TextInput, View } from 'react-native';
+import { FlatList, StyleSheet, View } from 'react-native';
 import { BleClient, errorMessage } from '../ble/BleClient';
 import { filterDevices } from '../ble/deviceFilter';
 import type { DiscoveredDevice } from '../ble/types';
 import { shortUuid, standardName } from '../ble/uuids';
 import { Setup } from '../components/Setup';
-import { Button, Card, Text, Toggle } from '../components/ui';
+import { Button, Card, Input, Text, Toggle } from '../components/ui';
 import { useAdapterStatus } from '../hooks/useAdapterStatus';
 import { useScan } from '../hooks/useScan';
-import { useTheme } from '../theme';
 
-export function DiscoveryScreen({ notice }: { notice: string | null }) {
-  const theme = useTheme();
+export function DiscoveryScreen({
+  notice,
+  onOpenLog,
+}: {
+  notice: string | null;
+  onOpenLog: () => void;
+}) {
   const { status, refresh } = useAdapterStatus();
   const scan = useScan();
   const [query, setQuery] = useState('');
@@ -47,22 +51,11 @@ export function DiscoveryScreen({ notice }: { notice: string | null }) {
             secondary={scan.scanning}
             onPress={scan.scanning ? scan.stop : scan.start}
           />
-          <TextInput
-            accessibilityLabel="Filter by name or address"
-            placeholder="Filter by name or address"
-            placeholderTextColor={theme.muted}
+          <Button secondary label="Observations" onPress={onOpenLog} />
+          <Input
+            label="Filter by name or address"
             value={query}
             onChangeText={setQuery}
-            autoCapitalize="none"
-            autoCorrect={false}
-            style={[
-              styles.input,
-              {
-                color: theme.text,
-                borderColor: theme.border,
-                backgroundColor: theme.surface,
-              },
-            ]}
           />
           <View style={styles.row}>
             <Toggle
@@ -161,11 +154,4 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', gap: 8, flexWrap: 'wrap' },
   spread: { flexDirection: 'row', gap: 8, alignItems: 'baseline' },
   grow: { flex: 1 },
-  input: {
-    minHeight: 48,
-    borderWidth: 1,
-    borderRadius: 10,
-    paddingHorizontal: 14,
-    fontSize: 15,
-  },
 });

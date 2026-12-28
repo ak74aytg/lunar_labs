@@ -3,6 +3,7 @@ import {
   Pressable,
   StyleSheet,
   Text as RNText,
+  TextInput,
   View,
   type TextProps,
 } from 'react-native';
@@ -92,6 +93,37 @@ export function Toggle({
   );
 }
 
+export function Input({
+  label,
+  value,
+  onChangeText,
+}: {
+  label: string;
+  value: string;
+  onChangeText: (value: string) => void;
+}) {
+  const theme = useTheme();
+  return (
+    <TextInput
+      accessibilityLabel={label}
+      placeholder={label}
+      placeholderTextColor={theme.muted}
+      value={value}
+      onChangeText={onChangeText}
+      autoCapitalize="none"
+      autoCorrect={false}
+      style={[
+        styles.input,
+        {
+          color: theme.text,
+          borderColor: theme.border,
+          backgroundColor: theme.surface,
+        },
+      ]}
+    />
+  );
+}
+
 export function Card({ children }: { children: ReactNode }) {
   const theme = useTheme();
   return (
@@ -128,6 +160,13 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     borderRadius: 24,
     borderWidth: 1,
+  },
+  input: {
+    minHeight: 48,
+    borderWidth: 1,
+    borderRadius: 10,
+    paddingHorizontal: 14,
+    fontSize: 15,
   },
   card: { borderWidth: 1, borderRadius: 12, padding: 14, gap: 8 },
 });
