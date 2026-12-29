@@ -4,7 +4,8 @@ import ReactTestRenderer, { act } from 'react-test-renderer';
 import App from '../App';
 import type { AdapterStatus, GattService } from '../src/ble/types';
 import { DeviceScreen } from '../src/screens/DeviceScreen';
-import type { Alarm, WatchState } from '../src/watch/types';
+import { knownStepGoal } from '../src/watch/stepGoal';
+import type { Alarm, Timeline, WatchState } from '../src/watch/types';
 
 type Listener = (event: unknown) => void;
 const mockListeners: Record<string, Set<Listener>> = {};
@@ -98,15 +99,28 @@ const mockCommands = {
   saveAlarm: jest.fn(async () => {}),
   deleteAlarm: jest.fn(async () => {}),
 };
+const mockHours = Array.from({ length: 24 }, (_, hour) =>
+  hour === 9 ? 2000 : hour === 18 ? 500 : 0,
+);
 const mockWatch = {
   ...mockCommands,
   getState: jest.fn(async () => mockNoWatch),
   getDay: jest.fn(async (daysAgo: number) => ({
-    date: '2026-12-29',
+    date: `2026-12-${String(29 - daysAgo).padStart(2, '0')}`,
     steps: daysAgo === 0 ? 2500 : null,
     distanceMeters: daysAgo === 0 ? 1700 : null,
     kilocalories: daysAgo === 0 ? 90 : null,
   })),
+  getTimeline: jest.fn(
+    async (daysAgo: number): Promise<Timeline> => ({
+      steps: daysAgo === 0 ? mockHours : null,
+      heartRate: [],
+      bloodOxygen: [],
+      hrv: [],
+      stress: [],
+      sleep: [],
+    }),
+  ),
   onState: mockEvent('watch'),
 };
 jest.mock('../src/watch/NativeLunarWatch', () => ({
@@ -165,17 +179,66 @@ const enter = (name: string, value: string) =>
 const shown = (name: string): string =>
   app.root.findAll(n => n.props.label === name && !!n.props.onChangeText)[0]
     .props.value;
+const openTab = (name: string) =>
+  act(async () =>
+    app.root
+      .findAll(
+        n =>
+          n.props.accessibilityRole === 'tab' &&
+          n.props.accessibilityLabel === name &&
+          !!n.props.onPress,
+      )[0]
+      .props.onPress(),
+  );
+/** Something that can be chosen, by the start of what a screen reader says. */
+const choose = (role: string, name: string) =>
+  act(async () =>
+    app.root
+      .findAll(
+        n =>
+          n.props.accessibilityRole === role &&
+          !!n.props.accessibilityLabel?.startsWith(name) &&
+          !!n.props.onPress,
+      )[0]
+      .props.onPress(),
+  );
+/** Gives every chart a width, which only a real screen does. */
+const layOut = () =>
+  act(async () =>
+    app.root
+      .findAll(n => typeof n.type === 'string' && !!n.props.onLayout)
+      .forEach(n =>
+        n.props.onLayout({
+          nativeEvent: { layout: { width: 360, height: 200 } },
+          persist: () => {},
+        }),
+      ),
+  );
+const chart = (label: string) =>
+  app.root.findAll(
+    n =>
+      n.props.accessibilityRole === 'adjustable' &&
+      n.props.accessibilityLabel === label,
+  )[0];
+const step = (label: string, actionName: 'increment' | 'decrement') =>
+  act(async () =>
+    chart(label).props.onAccessibilityAction({ nativeEvent: { actionName } }),
+  );
+const chartText = (label: string) =>
+  chart(label).props.accessibilityValue.text as string;
 const text = () =>
   app.root
     .findAll(n => typeof n.type === 'string')
     .flatMap(n => n.children.filter(child => typeof child === 'string'))
     .join('\n');
 
+/** Starts on the tab of the watch, as most tests are about it. */
 async function render(status: AdapterStatus) {
   mockNative.getAdapterStatus.mockResolvedValue(status);
   await act(async () => {
     app = ReactTestRenderer.create(<App />);
   });
+  await openTab('Watch');
 }
 
 async function renderConnected() {
@@ -213,6 +276,7 @@ const agree = () =>
 
 beforeEach(() => {
   jest.clearAllMocks();
+  knownStepGoal.set(null);
   alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
 });
 afterEach(() => act(async () => app.unmount()));
@@ -359,29 +423,87 @@ test('pairs only after the user agrees', async () => {
 
 test('shows stored measurements without a connection', async () => {
   await render({ ...usable, enabled: false });
-  await press('Measurements');
+  await openTab('Today');
   expect(text()).toContain((2500).toLocaleString());
   expect(text()).toContain('1.7');
-  expect(() => button('Copy the oldest batch')).toThrow();
+  expect(() => button('Copy measurements')).toThrow();
 
-  await press('Day before');
-  expect(mockWatch.getDay).toHaveBeenLastCalledWith(1);
+  await choose('radio', 'Yesterday');
+  expect(mockWatch.getTimeline).toHaveBeenLastCalledWith(1);
   expect(text()).toContain('no measurements of this day');
+  await press('Go to today');
+  expect(text()).toContain((2500).toLocaleString());
+
+  await press('Week before');
+  expect(mockWatch.getTimeline).toHaveBeenLastCalledWith(7);
+});
+
+test('steps through the hours of a day', async () => {
+  mockWatch.getTimeline.mockResolvedValueOnce({
+    steps: mockHours,
+    heartRate: [
+      { minute: 545, value: 80 },
+      { minute: 590, value: 90 },
+    ],
+    bloodOxygen: [],
+    hrv: [],
+    stress: [],
+    sleep: [{ kind: 'DEEP', startMinute: -30, endMinute: 90 }],
+  });
+  await render(usable);
+  const dial = 'Steps and sleep by hour';
+  expect(chartText(dial)).toContain('Whole day, 2,500 steps');
+
+  await step(dial, 'increment');
+  expect(chartText(dial)).toBe('00:00 to 00:59, 0 steps, 60 min asleep');
+  for (let hour = 1; hour <= 9; hour++) {
+    await step(dial, 'increment');
+  }
+  expect(chartText(dial)).toBe('09:00 to 09:59, 2,000 steps, 85 bpm');
+});
+
+test('asks the watch for the goal only when told to', async () => {
+  await renderWatch(ready);
+  expect(mockWatch.getStepGoal).not.toHaveBeenCalled();
+  await openTab('Today');
+  await press('Show my step goal');
+  expect(text()).toContain('31 % of your goal of 8,000 steps');
+});
+
+test('compares days, and opens one of them', async () => {
+  await render(usable);
+  await openTab('Trends');
+  await layOut();
+  const steps = 'Steps by day';
+  expect(chartText(steps)).toBe('Average of 1 day: 2,500 steps');
+  await step(steps, 'decrement');
+  expect(chartText(steps)).toBe('Today: 2,500 steps');
+  await step(steps, 'decrement');
+  expect(chartText(steps)).toBe('Yesterday: No measurements');
+
+  await press('Show this day');
+  expect(mockWatch.getTimeline).toHaveBeenLastCalledWith(1);
+  await openTab('Trends');
+  await toggle('Sleep', true);
+  expect(text()).toContain('Nothing in this period');
 });
 
 test('clears the watch only after confirmation', async () => {
   await renderWatch(ready);
-  await press('Measurements');
+  await openTab('Today');
+  await press('Copy measurements');
   await press('Copy the oldest batch');
   expect(mockWatch.copyMeasurements.mock.calls).toEqual([[false]]);
   expect(text()).toContain('49 records received, 2 of them new');
-  expect(mockWatch.getDay).toHaveBeenCalledTimes(2);
+  expect(mockWatch.getTimeline).toHaveBeenCalledTimes(2);
 
+  await press('Copy measurements');
   await press('Copy all and clear the watch');
   expect(mockWatch.copyMeasurements).toHaveBeenCalledTimes(1);
   await agree();
   expect(mockWatch.copyMeasurements).toHaveBeenLastCalledWith(true);
 
+  await press('Copy measurements');
   await emit('watch', { ...ready, syncing: 'SLEEP' });
   expect(text()).toContain('Copying sleep');
   expect(button('Copy the oldest batch').props.disabled).toBe(true);
@@ -400,24 +522,24 @@ test('shows the alarms the watch has after every change', async () => {
   expect(text()).toContain('The watch has no alarms');
 
   await press('Add alarm');
-  await enter('Time, for example 07:30 or 730', '6');
+  await enter('Time', '6');
   expect(button('Save alarm').props.disabled).toBe(true);
-  await enter('Time, for example 07:30 or 730', '630');
+  await enter('Time', '630');
   await toggle('Mon', true);
   await toggle('Fri', true);
   await enter('Name (optional)', 'Up');
   mockWatch.getAlarms.mockResolvedValue([alarm]);
   await press('Save alarm');
   expect(mockWatch.saveAlarm).toHaveBeenLastCalledWith({ ...alarm, id: null });
-  expect(text()).toContain('06:30 Up');
-  expect(text()).toContain('Mon, Fri');
+  expect(text()).toContain('06:30');
+  expect(text()).toContain('Up · Mon, Fri');
 
-  await toggle('On', false);
+  await toggle('Alarm 06:30 Up', false);
   expect(mockWatch.saveAlarm).toHaveBeenLastCalledWith({
     ...alarm,
     enabled: false,
   });
-  await press('Delete');
+  await press('Delete 06:30 Up');
   expect(mockWatch.deleteAlarm).not.toHaveBeenCalled();
   await agree();
   expect(mockWatch.deleteAlarm).toHaveBeenCalledWith(3);
@@ -427,6 +549,8 @@ test('writes a setting only when it is valid and saved', async () => {
   await renderWatch(ready);
   expect(mockWatch.getStepGoal).not.toHaveBeenCalled();
   await press('Watch settings');
+  await press('Step goal');
+  expect(button('Save step goal').props.disabled).toBe(true);
   await enter('Steps per day', '');
   expect(button('Save step goal').props.disabled).toBe(true);
   await enter('Steps per day', '9000');
@@ -435,7 +559,8 @@ test('writes a setting only when it is valid and saved', async () => {
   expect(mockWatch.setStepGoal).toHaveBeenCalledWith(9000);
   expect(text()).toContain('Saved on the watch');
 
-  await toggle('Off', true);
+  await press('Reminder to move');
+  await toggle('Reminder to move', true);
   await toggle('Tue', false);
   await enter('From', '1000');
   await press('Save reminder to move');
@@ -456,6 +581,7 @@ test('keeps what is typed while a setting is being saved', async () => {
   );
   await renderWatch(ready);
   await press('Watch settings');
+  await press('Step goal');
   await enter('Steps per day', '9000');
   await act(async () => {
     button('Save step goal').props.onPress();
@@ -476,21 +602,23 @@ test('suggests values for a reminder that was never set up', async () => {
   });
   await renderWatch(ready);
   await press('Watch settings');
+  await press('Reminder to move');
   expect(shown('From')).toBe('09:00');
   expect(shown('To')).toBe('21:00');
-  expect(shown('Every ... minutes')).toBe('60');
+  expect(shown('Every')).toBe('60');
 });
 
 test('says when a setting is not known, but lets the user set it', async () => {
   await renderWatch(ready);
   await press('Watch settings');
   expect(text()).toContain('did not report this setting');
+  await press('Your profile');
   expect(text()).toContain('not the ones on the watch');
   expect(button('Save your profile').props.disabled).toBe(true);
 
   await enter('Age', '30');
-  await enter('Height in cm', '170');
-  await enter('Weight in kg', '65');
+  await enter('Height', '170');
+  await enter('Weight', '65');
   await press('Save your profile');
   expect(mockWatch.setProfile).toHaveBeenCalledWith({
     gender: 'UNSPECIFIED',
@@ -537,7 +665,7 @@ test('leaves the pages of a watch that is gone', async () => {
 
 test('can stop ringing from every page', async () => {
   await renderWatch(ready);
-  await press('Measurements');
+  await openTab('Today');
   await emit('watch', { ...ready, ringing: true });
   await press('Stop ringing');
   expect(mockWatch.stopRinging).toHaveBeenCalled();

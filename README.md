@@ -34,7 +34,8 @@ What is known about the watch, and the order in which to confirm it, is in
   the commands in [docs/protocol.md](docs/protocol.md), which go to the watch's data channel.
   `GattLink` offers no way to name another characteristic. No command changes firmware, transfers
   files, resets the watch or switches it off.
-- **Nothing is sent before you ask.** Values are read when you tap *Read*. Approved notifications are
+- **Nothing is sent before you ask.** Values are read when you tap *Read*, and the step goal when you
+  tap *Show my step goal* or open the settings. Approved notifications are
   restored after a reconnection, until you stop them or disconnect. The one exception is a watch you
   have paired: after connecting, the app logs in, sets the clock, and reads battery level and
   firmware version.
@@ -58,8 +59,16 @@ src/ble/            Typed JavaScript client for Bluetooth. No React components.
 src/watch/          The same for the functions of the watch, with formats and forms.
 src/protocol/       Access to the observations, and hex tools.
 src/hooks/          React state on top of the clients.
+src/ui/             Building blocks such as buttons, fields and sheets, and the theme. They know
+                    nothing about watches.
+src/charts/         The same for charts. All calculations are in geometry.ts.
+src/components/     Parts of screens that know about the watch, built from the two above.
 src/screens/        One file per screen.
 ```
+
+The app has three tabs. *Today* shows one day, and *Trends* compares 7 or 30 of them. Both only read
+what is stored on this phone, so they work without a connection. *Watch* finds, connects and controls
+the watch. Color is reserved for measurements: whatever is colored is data, and controls are not.
 
 The three `Native*.ts` files define the bridge. React Native generates the Kotlin base classes of the
 bridge modules from them, so the two sides cannot drift apart unnoticed.

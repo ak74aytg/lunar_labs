@@ -77,6 +77,28 @@ export type Day = {
   sleep?: Sleep | null;
 };
 
+export type Point = { minute: number; value: number };
+
+export type SleepKind = 'DEEP' | 'LIGHT' | 'REM' | 'AWAKE';
+
+/** Minutes count from the start of the day. Those before midnight are negative. */
+export type SleepStage = {
+  kind: SleepKind;
+  startMinute: number;
+  endMinute: number;
+};
+
+/** When the measurements behind a [Day] were taken. */
+export type Timeline = {
+  /** Steps in each of the 24 hours. */
+  steps?: number[] | null;
+  heartRate: Point[];
+  bloodOxygen: Point[];
+  hrv: Point[];
+  stress: Point[];
+  sleep: SleepStage[];
+};
+
 export type Schedule = {
   enabled: boolean;
   startMinute: number;

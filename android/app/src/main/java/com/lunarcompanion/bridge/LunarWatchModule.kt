@@ -48,6 +48,12 @@ class LunarWatchModule(
     core.day(day, promise.settle { it.toMap(day) })
   }
 
+  override fun getTimeline(daysAgo: Double, promise: Promise) =
+      core.timeline(
+          LocalDate.now().minusDays(daysAgo.toLong()),
+          promise.settle { it.toMap() },
+      )
+
   override fun getStepGoal(promise: Promise) = ask(promise, { it }) { stepGoal(it) }
 
   override fun setStepGoal(steps: Double, promise: Promise) =

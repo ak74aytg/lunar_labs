@@ -166,4 +166,69 @@ class HealthTest {
     assertNull(of(sleep(at(1) to 17, at(3) to 34)).sleep)
     assertNull(of(sleep(at(1) to 2)).sleep)
   }
+
+  @Test
+  fun `the timeline puts steps into the hour in which they were taken`() {
+    val records =
+        listOf(
+            // Midnight still shows the total of the day before.
+            activity(at(0), 9999),
+            activity(at(9), 1000),
+            activity(at(9, 30), 1400),
+            activity(at(12), 4000),
+            // The watch started over.
+            activity(at(13, 5), 200),
+            activity(at(18), 1500),
+        )
+    val hours = checkNotNull(DayTimeline.of(day, records).steps)
+    assertEquals(24, hours.size)
+    assertEquals(
+        mapOf(8 to 1000, 9 to 400, 11 to 2600, 13 to 200, 17 to 1300),
+        hours.withIndex().filter { it.value > 0 }.associate { it.index to it.value },
+    )
+    assertEquals(of(records).steps, hours.sum())
+  }
+
+  @Test
+  fun `the timeline leaves out what the summary leaves out`() {
+    val records =
+        listOf(
+            record(HealthType.HEART_RATE, at(9), 0),
+            record(HealthType.HEART_RATE, at(10, 15), 70),
+            record(HealthType.HEART_RATE, at(8), 60),
+            record(HealthType.HEART_RATE, at(8, on = day.plusDays(1)), 99),
+            record(HealthType.BLOOD_OXYGEN, at(9), 180),
+        )
+    val timeline = DayTimeline.of(day, records)
+    assertEquals(
+        listOf(DayTimeline.Point(480, 60), DayTimeline.Point(615, 70)),
+        timeline.heartRate,
+    )
+    assertEquals(emptyList<DayTimeline.Point>(), timeline.bloodOxygen)
+    assertNull(timeline.steps)
+  }
+
+  @Test
+  fun `the timeline has the stages of the night around midnight`() {
+    val before = day.minusDays(1)
+    val records =
+        sleep(
+            at(14, 0, before) to 2,
+            at(15, 0, before) to 34,
+            at(23, 0, before) to 2,
+            at(1) to 1,
+            at(2) to 9,
+            at(3) to 3,
+            at(3, 10) to 34,
+        )
+    assertEquals(
+        listOf(
+            DayTimeline.SleepStage(DayTimeline.SleepKind.LIGHT, -60, 60),
+            DayTimeline.SleepStage(DayTimeline.SleepKind.DEEP, 60, 120),
+            DayTimeline.SleepStage(DayTimeline.SleepKind.REM, 120, 180),
+            DayTimeline.SleepStage(DayTimeline.SleepKind.AWAKE, 180, 190),
+        ),
+        DayTimeline.of(day, records).sleep,
+    )
+  }
 }

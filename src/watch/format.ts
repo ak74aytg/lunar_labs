@@ -1,4 +1,4 @@
-import type { Readings } from './types';
+import type { Alarm } from './types';
 
 const MINUTES_PER_HOUR = 60;
 
@@ -51,17 +51,51 @@ export function formatDays(days: number[]): string {
     : DAYS.filter((_, day) => days.includes(day)).join(', ');
 }
 
-/** "Today, 12/29/2026" from "2026-12-29", in the language of the phone. */
-export function formatDate(date: string, daysAgo: number): string {
+/** The date in the time zone of the phone, from "2026-12-29". */
+export function parseDate(date: string): Date {
   const [year, month, day] = date.split('-').map(Number);
-  const local = new Date(year, month - 1, day).toLocaleDateString();
-  return [['Today', 'Yesterday'][daysAgo], local].filter(Boolean).join(', ');
+  return new Date(year, month - 1, day);
 }
 
-/** "48 to 131, average 74, from 47 measurements" */
-export function formatRange(readings: Readings): string {
-  const { min, max, average, count } = readings;
-  return count === 1
-    ? 'The only measurement'
-    : `${min} to ${max}, average ${average}, from ${count} measurements`;
+/** "Today", "Yesterday", or for example "Sat, Dec 26" in the language of the phone. */
+export function formatDay(date: string, daysAgo: number): string {
+  return (
+    ['Today', 'Yesterday'][daysAgo] ??
+    parseDate(date).toLocaleDateString(undefined, {
+      weekday: 'short',
+      day: 'numeric',
+      month: 'short',
+    })
+  );
+}
+
+/** The day and the time at which the first of the alarms rings, or null if all are off. */
+export function nextAlarm(alarms: Alarm[], now: Date): string | null {
+  const today = (now.getDay() + 6) % DAYS.length;
+  const minuteNow = now.getHours() * MINUTES_PER_HOUR + now.getMinutes();
+  let next: { inDays: number; minute: number } | null = null;
+  for (const { enabled, days, minute } of alarms) {
+    if (!enabled) {
+      continue;
+    }
+    const passed = minute <= minuteNow ? 1 : 0;
+    let inDays: number = passed;
+    while (days.length > 0 && !days.includes((today + inDays) % DAYS.length)) {
+      inDays++;
+    }
+    if (
+      next === null ||
+      inDays < next.inDays ||
+      (inDays === next.inDays && minute < next.minute)
+    ) {
+      next = { inDays, minute };
+    }
+  }
+  if (next === null) {
+    return null;
+  }
+  const name =
+    ['Today', 'Tomorrow'][next.inDays] ??
+    DAYS[(today + next.inDays) % DAYS.length];
+  return `${name} ${formatMinute(next.minute)}`;
 }

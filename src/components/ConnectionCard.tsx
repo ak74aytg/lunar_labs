@@ -1,24 +1,47 @@
+import { ActivityIndicator, StyleSheet, View } from 'react-native';
 import { BleClient } from '../ble/BleClient';
 import type { ConnectionState } from '../ble/types';
-import { Button, Card, Text } from './ui';
+import { Button } from '../ui/Button';
+import { Card } from '../ui/Card';
+import { Icon } from '../ui/Icon';
+import { Text } from '../ui/Text';
+import { space, useTheme } from '../ui/theme';
 
 export function ConnectionCard({
   connection,
 }: {
   connection: ConnectionState;
 }) {
+  const theme = useTheme();
+  const ready = connection.phase === 'READY';
   return (
     <Card>
-      <Text variant="heading" accessibilityLiveRegion="polite">
-        {describeConnection(connection)}
-      </Text>
+      <View style={styles.line}>
+        <View style={styles.mark}>
+          {ready ? (
+            <Icon name="bluetooth" />
+          ) : (
+            <ActivityIndicator color={theme.text} />
+          )}
+        </View>
+        <View style={styles.grow}>
+          <Text variant="label" accessibilityLiveRegion="polite">
+            {describeConnection(connection)}
+          </Text>
+          {connection.address && (
+            <Text variant="mono" tone="muted">
+              {connection.address}
+            </Text>
+          )}
+        </View>
+        <Button
+          look="quiet"
+          label={ready ? 'Disconnect' : 'Stop connecting'}
+          disabled={connection.phase === 'DISCONNECTING'}
+          onPress={() => BleClient.disconnect()}
+        />
+      </View>
       {connection.error && <Text tone="error">{connection.error.message}</Text>}
-      <Button
-        secondary
-        label={connection.phase === 'READY' ? 'Disconnect' : 'Stop connecting'}
-        disabled={connection.phase === 'DISCONNECTING'}
-        onPress={() => BleClient.disconnect()}
-      />
     </Card>
   );
 }
@@ -49,3 +72,9 @@ function describeConnection({
       return 'Disconnecting';
   }
 }
+
+const styles = StyleSheet.create({
+  line: { flexDirection: 'row', alignItems: 'center', gap: space.md },
+  mark: { width: 24, alignItems: 'center' },
+  grow: { flex: 1 },
+});

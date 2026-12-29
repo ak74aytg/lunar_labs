@@ -1,9 +1,9 @@
 import {
-  formatDate,
+  formatDay,
   formatDays,
   formatDuration,
   formatMinute,
-  formatRange,
+  nextAlarm,
   parseMinute,
   parseWhole,
 } from '../src/watch/format';
@@ -35,7 +35,7 @@ test('accepts whole numbers within limits only', () => {
   ).toEqual(Array(6).fill(null));
 });
 
-test('describes durations, days, dates and ranges', () => {
+test('describes durations, days and dates', () => {
   expect([59, 60, 425].map(formatDuration)).toEqual([
     '59 min',
     '1 h 0 min',
@@ -45,18 +45,27 @@ test('describes durations, days, dates and ranges', () => {
   expect(formatDays([4, 0])).toBe('Mon, Fri');
   expect(formatDays([0, 1, 2, 3, 4, 5, 6])).toBe('Every day');
 
-  const local = new Date(2026, 11, 29).toLocaleDateString();
-  expect(formatDate('2026-12-29', 0)).toBe(`Today, ${local}`);
-  expect(formatDate('2026-12-29', 1)).toBe(`Yesterday, ${local}`);
-  expect(formatDate('2026-12-29', 2)).toBe(local);
+  expect(formatDay('2026-12-29', 0)).toBe('Today');
+  expect(formatDay('2026-12-28', 1)).toBe('Yesterday');
+  expect(formatDay('2026-12-27', 2)).toMatch(/Sun.*27/);
+});
 
-  const readings = { latest: 70, latestMinute: 0, min: 48, max: 131 };
-  expect(formatRange({ ...readings, average: 74, count: 47 })).toBe(
-    '48 to 131, average 74, from 47 measurements',
-  );
-  expect(formatRange({ ...readings, average: 70, count: 1 })).toBe(
-    'The only measurement',
-  );
+test('finds the alarm that rings next', () => {
+  // A Tuesday.
+  const now = new Date(2026, 11, 29, 12, 0);
+  const alarm = (minute: number, days: number[], enabled = true): Alarm => ({
+    enabled,
+    minute,
+    days,
+    label: '',
+  });
+  expect(nextAlarm([], now)).toBeNull();
+  expect(nextAlarm([alarm(800, [], false)], now)).toBeNull();
+  expect(nextAlarm([alarm(800, [])], now)).toBe('Today 13:20');
+  expect(nextAlarm([alarm(390, [])], now)).toBe('Tomorrow 06:30');
+  // Tuesdays only, and already over today.
+  expect(nextAlarm([alarm(390, [1])], now)).toBe('Tue 06:30');
+  expect(nextAlarm([alarm(390, [4]), alarm(400, [3])], now)).toBe('Thu 06:40');
 });
 
 test('forms give back what they were made from', () => {

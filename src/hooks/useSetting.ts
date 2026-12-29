@@ -8,6 +8,8 @@ export type Setting<T, F> = {
   read: () => Promise<T>;
   write: (value: T) => Promise<void>;
   toForm: (value: T) => F;
+  /** The form in a few words. */
+  summary: (form: F) => string;
   /** Returns null as long as a field is not valid. */
   parse: (form: F) => T | null;
   /** What the form starts with if the watch does not report the setting. */
@@ -20,10 +22,13 @@ export function useSetting<T, F>(setting: Setting<T, F>) {
   const [form, setForm] = useState<F | null>(null);
   const [unknown, setUnknown] = useState(false);
   const [savedForm, setSavedForm] = useState<F | null>(null);
+  const [watchForm, setWatchForm] = useState<F | null>(null);
 
   const read = useCallback(async () => {
     const done = await run(async () => {
-      setForm(setting.toForm(await setting.read()));
+      const found = setting.toForm(await setting.read());
+      setForm(found);
+      setWatchForm(found);
     });
     setUnknown(!done);
     if (!done) {
@@ -50,6 +55,7 @@ export function useSetting<T, F>(setting: Setting<T, F>) {
       const understood = setting.toForm(value);
       setForm(latest => (latest === form ? understood : latest));
       setSavedForm(understood);
+      setWatchForm(understood);
     }
   };
 
@@ -58,6 +64,8 @@ export function useSetting<T, F>(setting: Setting<T, F>) {
     valid: value !== null,
     /** The form does not show what is set on the watch. */
     unknown,
+    /** The user has changed something that is not saved yet. */
+    changed: form !== null && watchForm !== null && form !== watchForm,
     busy,
     error,
     /** The form shows what was saved last. */

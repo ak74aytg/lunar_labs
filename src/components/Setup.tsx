@@ -6,7 +6,10 @@ import {
   type PermissionOutcome,
 } from '../ble/permissions';
 import type { AdapterStatus } from '../ble/types';
-import { Button, Card, Text } from './ui';
+import { Button } from '../ui/Button';
+import { Card } from '../ui/Card';
+import { EmptyState } from '../ui/Notice';
+import { Text } from '../ui/Text';
 
 /** Explains the one thing that currently prevents scanning, and how to fix it. */
 export function Setup({
@@ -22,8 +25,11 @@ export function Setup({
   if (!status.supported) {
     return (
       <Card>
-        <Text variant="heading">Bluetooth Low Energy is not available</Text>
-        <Text tone="muted">This phone cannot connect to a smartwatch.</Text>
+        <EmptyState
+          icon="bluetooth"
+          title="Bluetooth Low Energy is not available"
+          message="This phone cannot connect to a smartwatch."
+        />
       </Card>
     );
   }
@@ -32,12 +38,15 @@ export function Setup({
     const blocked = outcome === 'blocked';
     return (
       <Card>
-        <Text variant="heading">Permission needed</Text>
-        <Text tone="muted">
-          {blocked
-            ? 'Android no longer shows the prompt. Allow the permission in the app settings.'
-            : 'Lunar Companion needs permission to find and connect to nearby Bluetooth devices. On Android 11 and older this is part of the location permission. Your location is not used.'}
-        </Text>
+        <EmptyState
+          icon="bluetooth"
+          title="Permission needed"
+          message={
+            blocked
+              ? 'Android no longer shows the prompt. Allow the permission in the app settings.'
+              : 'Lunar Companion needs permission to find and connect to nearby Bluetooth devices. On Android 11 and older this is part of the location permission. Your location is not used.'
+          }
+        />
         <Button
           label={blocked ? 'Open app settings' : 'Allow access'}
           onPress={async () => {
@@ -56,7 +65,11 @@ export function Setup({
   if (!status.enabled) {
     return (
       <Card>
-        <Text variant="heading">Bluetooth is off</Text>
+        <EmptyState
+          icon="bluetooth"
+          title="Bluetooth is off"
+          message="The app needs it to find your watch. Measurements on this phone are available without it."
+        />
         <Button
           label="Turn on Bluetooth"
           onPress={() =>
@@ -72,11 +85,11 @@ export function Setup({
 
   return (
     <Card>
-      <Text variant="heading">Location is off</Text>
-      <Text tone="muted">
-        This Android version finds Bluetooth devices only while location is
-        turned on. Your location is not used.
-      </Text>
+      <EmptyState
+        icon="find"
+        title="Location is off"
+        message="This Android version finds Bluetooth devices only while location is turned on. Your location is not used."
+      />
       <Button
         label="Open location settings"
         onPress={() =>

@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
 import { BackHandler } from 'react-native';
 
-export type Page = 'log' | 'services' | 'measurements' | 'alarms' | 'settings';
+export type Page = 'log' | 'services' | 'alarms' | 'settings';
 
 const ABOUT_THE_DEVICE: Page[] = ['services', 'alarms', 'settings'];
 
-/** The pages opened on top of the main screen, the visible one last. */
+/** The pages opened on top of the tabs, the visible one last. */
 export function usePages(connected: boolean) {
   const [pages, setPages] = useState<Page[]>([]);
   const nested = pages.length > 0;

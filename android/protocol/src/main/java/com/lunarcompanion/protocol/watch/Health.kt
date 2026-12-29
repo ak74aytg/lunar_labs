@@ -97,13 +97,71 @@ data class DaySummary(
   }
 }
 
+/**
+ * When the measurements behind a [DaySummary] were taken. Leaves out the same records, so the two
+ * always agree. Minutes count from the start of the day.
+ */
+data class DayTimeline(
+    /** Steps in each of the 24 hours, or null if there is nothing to base them on. */
+    val steps: List<Int>?,
+    val heartRate: List<Point>,
+    val bloodOxygen: List<Point>,
+    val hrv: List<Point>,
+    val stress: List<Point>,
+    /** The stages of [DaySummary.sleep] in order. Those before midnight start at negative minutes. */
+    val sleep: List<SleepStage>,
+) {
+  data class Point(val minute: Int, val value: Int)
+
+  enum class SleepKind {
+    DEEP,
+    LIGHT,
+    REM,
+    AWAKE,
+  }
+
+  data class SleepStage(val kind: SleepKind, val startMinute: Int, val endMinute: Int)
+
+  companion object {
+    fun of(day: LocalDate, records: List<HealthRecord>): DayTimeline {
+      val byType = records.sortedBy { it.seconds }.groupBy { it.type }
+      val today = { type: HealthType ->
+        byType[type].orEmpty().filter { it.time.toLocalDate() == day }
+      }
+      val minute = { time: LocalDateTime ->
+        Math.floorDiv(Duration.between(day.atStartOfDay(), time).seconds, 60L).toInt()
+      }
+      val points = { type: HealthType, max: Int ->
+        validReadings(today(type), max).map { (time, value) -> Point(minute(time), value) }
+      }
+      val night =
+          longestSleep(
+              byType[HealthType.SLEEP].orEmpty(),
+              DaySummary.startOf(day),
+              day.atTime(12, 0),
+          )
+      return DayTimeline(
+          steps = hourlySteps(today(HealthType.ACTIVITY)),
+          heartRate = points(HealthType.HEART_RATE, MAX_READING),
+          bloodOxygen = points(HealthType.BLOOD_OXYGEN, 100),
+          hrv = points(HealthType.HRV, MAX_READING),
+          stress = points(HealthType.STRESS, MAX_READING),
+          sleep =
+              night.orEmpty().map {
+                SleepStage(SleepMode.kind(it.mode), minute(it.start), minute(it.end))
+              },
+      )
+    }
+  }
+}
+
 private class Activity(val steps: Long, val calories: Long, val distance: Long)
 
 /**
- * The watch reports totals since midnight. A lower total than before means that it started over,
- * for example after its battery ran out.
+ * What each record adds to the one before. The watch reports totals since midnight. A lower total
+ * than before means that it started over, for example after its battery ran out.
  */
-private fun activity(records: List<HealthRecord>): Activity? {
+private fun increments(records: List<HealthRecord>): List<Pair<LocalDateTime, Activity>> {
   val samples =
       records
           // This one still carries the total of the day before.
@@ -111,30 +169,54 @@ private fun activity(records: List<HealthRecord>): Activity? {
           .map {
             val values = it.values()
             values.int8() // kind of movement
-            Activity(
-                steps = values.int24().toLong(),
-                calories = values.int32().toLong(),
-                distance = values.int32().toLong(),
-            )
+            it.time to
+                Activity(
+                    steps = values.int24().toLong(),
+                    calories = values.int32().toLong(),
+                    distance = values.int32().toLong(),
+                )
           }
-  if (samples.isEmpty()) return null
-  fun total(value: (Activity) -> Long): Long {
-    var sum = 0L
-    var previous: Activity? = null
-    for (sample in samples) {
-      val before = previous
-      val startedOver = before == null || sample.steps < before.steps
-      sum += value(sample) - if (startedOver) 0 else value(before)
-      previous = sample
+  return samples.mapIndexed { index, (time, sample) ->
+    val before = samples.getOrNull(index - 1)?.second
+    if (before == null || sample.steps < before.steps) {
+      time to sample
+    } else {
+      time to
+          Activity(
+              steps = sample.steps - before.steps,
+              calories = sample.calories - before.calories,
+              distance = sample.distance - before.distance,
+          )
     }
-    return sum.coerceAtLeast(0)
   }
+}
+
+private fun activity(records: List<HealthRecord>): Activity? {
+  val added = increments(records).map { it.second }
+  if (added.isEmpty()) return null
+  fun total(value: (Activity) -> Long) = added.sumOf(value).coerceAtLeast(0)
   return Activity(total { it.steps }, total { it.calories }, total { it.distance })
 }
 
+/** A record made at ten o'clock sharp tells what happened in the hour before. */
+private fun hourlySteps(records: List<HealthRecord>): List<Int>? {
+  val added = increments(records)
+  if (added.isEmpty()) return null
+  val hours = IntArray(24)
+  for ((time, activity) in added) {
+    hours[time.minusSeconds(1).hour] += activity.steps.toInt()
+  }
+  return hours.toList()
+}
+
+private const val MAX_READING = 254
+
 /** 0 means that a measurement failed. */
-private fun readings(records: List<HealthRecord>, max: Int = 254): DaySummary.Readings? {
-  val found = records.map { it.time to it.values().int8() }.filter { it.second in 1..max }
+private fun validReadings(records: List<HealthRecord>, max: Int) =
+    records.map { it.time to it.values().int8() }.filter { it.second in 1..max }
+
+private fun readings(records: List<HealthRecord>, max: Int = MAX_READING): DaySummary.Readings? {
+  val found = validReadings(records, max)
   if (found.isEmpty()) return null
   val values = found.map { it.second }
   return DaySummary.Readings(
@@ -155,6 +237,14 @@ private object SleepMode {
   val STAGES = setOf(DEEP, LIGHT, AWAKE, REM)
   /** Ends the last stage. Other numbers mark a start or carry totals and scores. */
   const val END = 34
+
+  fun kind(stage: Int) =
+      when (stage) {
+        DEEP -> DayTimeline.SleepKind.DEEP
+        LIGHT -> DayTimeline.SleepKind.LIGHT
+        REM -> DayTimeline.SleepKind.REM
+        else -> DayTimeline.SleepKind.AWAKE
+      }
 }
 
 private class Stage(val mode: Int, val start: LocalDateTime, val end: LocalDateTime) {
@@ -164,12 +254,14 @@ private class Stage(val mode: Int, val start: LocalDateTime, val end: LocalDateT
 /** Crest treats a gap this long as missing data. */
 private val LONG_GAP = Duration.ofHours(4)
 
-/** Finds the longest sleep. A stage lasts until the next record. */
-private fun sleep(
+private fun List<Stage>.seconds() = sumOf { it.length.seconds }
+
+/** The stages of the longest sleep. A stage lasts until the next record. */
+private fun longestSleep(
     records: List<HealthRecord>,
     from: LocalDateTime,
     until: LocalDateTime,
-): DaySummary.Sleep? {
+): List<Stage>? {
   val stages =
       records
           .filter { it.time >= from && it.time < until }
@@ -186,8 +278,15 @@ private fun sleep(
       periods.last() += stage
     }
   }
-  fun List<Stage>.seconds() = sumOf { it.length.seconds }
-  val longest = periods.maxByOrNull { it.seconds() } ?: return null
+  return periods.maxByOrNull { it.seconds() }
+}
+
+private fun sleep(
+    records: List<HealthRecord>,
+    from: LocalDateTime,
+    until: LocalDateTime,
+): DaySummary.Sleep? {
+  val longest = longestSleep(records, from, until) ?: return null
   fun minutes(mode: Int) = (longest.filter { it.mode == mode }.seconds() / 60).toInt()
   return DaySummary.Sleep(
       start = longest.first().start,

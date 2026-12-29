@@ -1,10 +1,18 @@
-import { ScrollView, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import type { ConnectionState, GattCharacteristic } from '../ble/types';
 import { shortUuid, standardName } from '../ble/uuids';
 import { confirm } from '../components/confirm';
 import { ConnectionCard } from '../components/ConnectionCard';
-import { Button, Card, Text } from '../components/ui';
+import { Screen } from '../components/Screen';
 import { useGatt, type ValueEntry } from '../hooks/useGatt';
+import { Button } from '../ui/Button';
+import { Card, Row } from '../ui/Card';
+import { Header } from '../ui/Header';
+import { ListRow } from '../ui/ListRow';
+import { ErrorNotice } from '../ui/Notice';
+import { Skeleton } from '../ui/Skeleton';
+import { Text } from '../ui/Text';
+import { radius, space, useTheme } from '../ui/theme';
 
 export function DeviceScreen({
   connection,
@@ -31,15 +39,21 @@ export function DeviceScreen({
     });
 
   return (
-    <ScrollView contentContainerStyle={styles.content}>
-      {onClose && <Button secondary label="Back" onPress={onClose} />}
-      <Text variant="title">{deviceName}</Text>
-      <Text variant="mono" tone="muted">
-        {connection.address}
-      </Text>
+    <Screen>
+      <Header title={deviceName} onBack={onClose} />
       <ConnectionCard connection={connection} />
-      <Button secondary label="Observations" onPress={onOpenLog} />
-      {gatt.servicesError && <Text tone="error">{gatt.servicesError}</Text>}
+      <Card>
+        <ListRow
+          icon="list"
+          label="Observations"
+          detail="Record what the device and the app exchange"
+          onPress={onOpenLog}
+        />
+      </Card>
+      {gatt.servicesError && <ErrorNotice message={gatt.servicesError} />}
+      {gatt.services.length === 0 && !gatt.servicesError && (
+        <Skeleton height={180} />
+      )}
       {gatt.services.map(service => (
         <Card key={service.id}>
           <Text variant="heading">
@@ -66,7 +80,7 @@ export function DeviceScreen({
           ))}
         </Card>
       ))}
-    </ScrollView>
+    </Screen>
   );
 }
 
@@ -87,9 +101,10 @@ function Characteristic({
   onSubscribe: () => void;
   onUnsubscribe: () => void;
 }) {
+  const theme = useTheme();
   return (
-    <View style={styles.characteristic}>
-      <Text>
+    <View style={[styles.characteristic, { borderTopColor: theme.border }]}>
+      <Text variant="label">
         {standardName(characteristic.uuid) ?? 'Unknown characteristic'}
       </Text>
       <Text variant="mono" tone="muted">
@@ -99,10 +114,10 @@ function Characteristic({
         Properties: {characteristic.properties.join(', ') || 'none'}
       </Text>
       {(characteristic.readable || characteristic.subscribable) && (
-        <View style={styles.row}>
+        <Row>
           {characteristic.readable && (
             <Button
-              secondary
+              look="quiet"
               label="Read"
               disabled={disabled}
               onPress={onRead}
@@ -110,7 +125,7 @@ function Characteristic({
           )}
           {characteristic.subscribable && (
             <Button
-              secondary
+              look="quiet"
               label={
                 characteristic.subscribed
                   ? 'Stop notifications'
@@ -120,7 +135,7 @@ function Characteristic({
               onPress={characteristic.subscribed ? onUnsubscribe : onSubscribe}
             />
           )}
-        </View>
+        </Row>
       )}
       {error && <Text tone="error">{error}</Text>}
       {characteristic.subscribed && values.length === 0 && (
@@ -128,12 +143,16 @@ function Characteristic({
           Listening. The device has not sent anything yet.
         </Text>
       )}
-      {values.map((value, index) => (
-        <Text key={`${value.atMs}-${values.length - index}`} variant="mono">
-          {new Date(value.atMs).toLocaleTimeString()} {value.source}:{' '}
-          {value.hex || '(empty)'}
-        </Text>
-      ))}
+      {values.length > 0 && (
+        <View style={[styles.values, { backgroundColor: theme.sunken }]}>
+          {values.map((value, index) => (
+            <Text key={`${value.atMs}-${values.length - index}`} variant="mono">
+              {new Date(value.atMs).toLocaleTimeString()} {value.source}:{' '}
+              {value.hex || '(empty)'}
+            </Text>
+          ))}
+        </View>
+      )}
     </View>
   );
 }
@@ -143,7 +162,10 @@ function label(uuid: string): string {
 }
 
 const styles = StyleSheet.create({
-  content: { padding: 16, gap: 12 },
-  characteristic: { gap: 6, paddingTop: 12 },
-  row: { flexDirection: 'row', gap: 8, flexWrap: 'wrap' },
+  characteristic: {
+    gap: space.sm - 2,
+    paddingTop: space.md,
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  values: { padding: space.md, borderRadius: radius.md },
 });

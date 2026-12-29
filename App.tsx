@@ -1,34 +1,83 @@
-import { StatusBar, StyleSheet, useColorScheme, View } from 'react-native';
-import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
-import { Button, Card, Text } from './src/components/ui';
+import { useState, type ReactNode } from 'react';
+import {
+  KeyboardAvoidingView,
+  StatusBar,
+  StyleSheet,
+  useColorScheme,
+  View,
+} from 'react-native';
+import {
+  SafeAreaProvider,
+  useSafeAreaInsets,
+} from 'react-native-safe-area-context';
+import { PageLayer } from './src/components/PageLayer';
 import { useConnectionState } from './src/hooks/useConnectionState';
 import { usePages, type Page } from './src/hooks/usePages';
+import { useVersion } from './src/hooks/useVersion';
 import { useWatchState } from './src/hooks/useWatchState';
 import { AlarmsScreen } from './src/screens/AlarmsScreen';
 import { DeviceScreen } from './src/screens/DeviceScreen';
 import { DiagnosticsScreen } from './src/screens/DiagnosticsScreen';
 import { DiscoveryScreen } from './src/screens/DiscoveryScreen';
-import { MeasurementsScreen } from './src/screens/MeasurementsScreen';
 import { SettingsScreen } from './src/screens/SettingsScreen';
+import { TodayScreen } from './src/screens/TodayScreen';
+import { TrendsScreen } from './src/screens/TrendsScreen';
 import { WatchScreen } from './src/screens/WatchScreen';
-import { useTheme } from './src/theme';
+import { Button } from './src/ui/Button';
+import { Card } from './src/ui/Card';
+import { TabBar } from './src/ui/TabBar';
+import { Text } from './src/ui/Text';
+import { space, useTheme } from './src/ui/theme';
+import { ToastProvider } from './src/ui/Toast';
 import { Watch } from './src/watch/Watch';
 
+type Tab = 'today' | 'trends' | 'watch';
+
+const TABS = [
+  { value: 'today', label: 'Today', icon: 'today' },
+  { value: 'trends', label: 'Trends', icon: 'trends' },
+  { value: 'watch', label: 'Watch', icon: 'watch' },
+] as const;
+
+/** Keeps messages above the tabs. */
+const TOAST_BOTTOM = 88;
+
 export default function App() {
+  return (
+    <SafeAreaProvider>
+      <Shell />
+    </SafeAreaProvider>
+  );
+}
+
+function Shell() {
   const dark = useColorScheme() === 'dark';
   const theme = useTheme();
+  const insets = useSafeAreaInsets();
   const connection = useConnectionState();
   const watch = useWatchState();
   const connected = connection.phase !== 'DISCONNECTED';
   const { pages, open, close } = usePages(connected);
+  const { version, refresh } = useVersion();
+  const [daysAgo, setDaysAgo] = useState(0);
+  const [tab, setTab] = useState<Tab>('today');
+  // A tab starts to work when it is first opened.
+  const [visited, setVisited] = useState<Tab[]>(['today']);
   const openLog = () => open('log');
 
-  const renderMain = () => {
+  const openTab = (next: Tab) => {
+    setTab(next);
+    setVisited(previous =>
+      previous.includes(next) ? previous : [...previous, next],
+    );
+  };
+
+  const renderWatch = () => {
     if (!connected) {
       return (
         <DiscoveryScreen
           notice={connection.error?.message ?? null}
-          onOpen={open}
+          onOpenLog={openLog}
         />
       );
     }
@@ -48,6 +97,34 @@ export default function App() {
     );
   };
 
+  const renderTab = (name: Tab): ReactNode => {
+    switch (name) {
+      case 'today':
+        return (
+          <TodayScreen
+            watch={watch}
+            daysAgo={daysAgo}
+            version={version}
+            onChangeDay={setDaysAgo}
+            onCopied={refresh}
+            onOpenWatch={() => openTab('watch')}
+          />
+        );
+      case 'trends':
+        return (
+          <TrendsScreen
+            version={version}
+            onOpenDay={day => {
+              setDaysAgo(day);
+              openTab('today');
+            }}
+          />
+        );
+      case 'watch':
+        return renderWatch();
+    }
+  };
+
   const renderPage = (page: Page) => {
     switch (page) {
       case 'log':
@@ -60,8 +137,6 @@ export default function App() {
             onClose={close}
           />
         );
-      case 'measurements':
-        return <MeasurementsScreen watch={watch} onClose={close} />;
       case 'alarms':
         return <AlarmsScreen onClose={close} />;
       case 'settings':
@@ -69,17 +144,23 @@ export default function App() {
     }
   };
 
-  const layers = [
-    { key: 'main', screen: renderMain() },
-    ...pages.map(page => ({ key: page, screen: renderPage(page) })),
-  ];
-
+  // Covered screens stay mounted, so received and typed values are kept.
   return (
-    <SafeAreaProvider>
+    // The app draws behind the keyboard, as Android no longer makes room for it.
+    <KeyboardAvoidingView
+      behavior="padding"
+      style={[
+        styles.fill,
+        {
+          backgroundColor: theme.background,
+          paddingTop: insets.top,
+          paddingLeft: insets.left,
+          paddingRight: insets.right,
+        },
+      ]}
+    >
       <StatusBar barStyle={dark ? 'light-content' : 'dark-content'} />
-      <SafeAreaView
-        style={[styles.screen, { backgroundColor: theme.background }]}
-      >
+      <ToastProvider bottom={insets.bottom + TOAST_BOTTOM}>
         {watch.ringing && (
           <View style={styles.banner}>
             <Card>
@@ -93,22 +174,35 @@ export default function App() {
             </Card>
           </View>
         )}
-        {/* Covered screens stay mounted, so received and typed values are kept. */}
-        {layers.map(({ key, screen }, index) => (
-          <View
-            key={key}
-            style={index < layers.length - 1 ? styles.hidden : styles.screen}
+        <View style={pages.length > 0 ? styles.hidden : styles.fill}>
+          {visited.map(name => (
+            <View key={name} style={name === tab ? styles.fill : styles.hidden}>
+              {renderTab(name)}
+            </View>
+          ))}
+          <TabBar
+            tabs={TABS}
+            value={tab}
+            onChange={openTab}
+            bottomInset={insets.bottom}
+          />
+        </View>
+        {pages.map((page, index) => (
+          <PageLayer
+            key={page}
+            covered={index < pages.length - 1}
+            bottomInset={insets.bottom}
           >
-            {screen}
-          </View>
+            {renderPage(page)}
+          </PageLayer>
         ))}
-      </SafeAreaView>
-    </SafeAreaProvider>
+      </ToastProvider>
+    </KeyboardAvoidingView>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1 },
+  fill: { flex: 1 },
   hidden: { display: 'none' },
-  banner: { padding: 16, paddingBottom: 0 },
+  banner: { padding: space.lg, paddingBottom: 0 },
 });
