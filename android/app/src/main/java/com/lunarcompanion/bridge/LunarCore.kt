@@ -11,6 +11,7 @@ import com.lunarcompanion.ble.ScanState
 import com.lunarcompanion.ble.SubscriptionChange
 import com.lunarcompanion.protocol.ObservationRecorder
 import com.lunarcompanion.protocol.watch.DaySummary
+import com.lunarcompanion.protocol.watch.DayTimeline
 import com.lunarcompanion.protocol.watch.WatchDatabase
 import com.lunarcompanion.protocol.watch.WatchErrorCode
 import com.lunarcompanion.protocol.watch.WatchException
@@ -90,6 +91,16 @@ internal constructor(
         val summary =
             if (address == null) DaySummary.of(day, emptyList()) else database.day(address, day)
         done(Result.success(summary))
+      }
+
+  /** About the same watch as [day]. */
+  internal fun timeline(day: LocalDate, done: (Result<DayTimeline>) -> Unit) =
+      watch(done) {
+        val address = address ?: database.latestAddress()
+        val timeline =
+            if (address == null) DayTimeline.of(day, emptyList())
+            else database.timeline(address, day)
+        done(Result.success(timeline))
       }
 
   internal fun stopRinging(done: (Result<Unit>) -> Unit) =

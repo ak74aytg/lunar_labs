@@ -1,19 +1,40 @@
 import { useState } from 'react';
-import { FlatList, Pressable, StyleSheet, View } from 'react-native';
+import {
+  FlatList,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  View,
+} from 'react-native';
 import { shortUuid, standardName } from '../ble/uuids';
 import { confirm } from '../components/confirm';
-import { Button, Card, Input, Text } from '../components/ui';
+import { screenContent } from '../components/Screen';
 import { useObservations } from '../hooks/useObservations';
 import { characteristicUuid, hexDump, parseHex } from '../protocol/hex';
 import type { Observation } from '../protocol/Observations';
+import { Button } from '../ui/Button';
+import { Card, Row } from '../ui/Card';
+import { Chip } from '../ui/Chip';
+import { Input } from '../ui/Field';
+import { Header } from '../ui/Header';
+import { Icon } from '../ui/Icon';
+import { EmptyState, ErrorNotice } from '../ui/Notice';
+import { Text } from '../ui/Text';
+import { space } from '../ui/theme';
+
+type Kind = Observation['kind'];
 
 export function DiagnosticsScreen({ onClose }: { onClose: () => void }) {
   const log = useObservations();
   const [note, setNote] = useState('');
   const [openId, setOpenId] = useState<number | null>(null);
+  const [kind, setKind] = useState<Kind | null>(null);
+  const kinds = [...new Set(log.latest.map(entry => entry.kind))].sort();
+  // A kind that is no longer among the latest entries would hide all of them.
+  const filter = kind !== null && kinds.includes(kind) ? kind : null;
 
   const saveNote = async () => {
-    if (await log.addNote(note.trim())) {
+    if (note.trim() !== '' && (await log.addNote(note.trim()))) {
       setNote('');
     }
   };
@@ -29,45 +50,79 @@ export function DiagnosticsScreen({ onClose }: { onClose: () => void }) {
 
   const header = (
     <View style={styles.header}>
-      <Button secondary label="Back" onPress={onClose} />
-      <Text variant="title">Observations</Text>
-      <Text tone="muted">
-        While recording, everything the watch and this app send to each other is
-        stored on this phone. It can include health data such as heart rate, and
-        the number this app logs in to the watch with. Nothing leaves the phone
-        unless you share it.
-      </Text>
-      <Button
-        label={log.recording ? 'Stop recording' : 'Start recording'}
-        secondary={log.recording}
-        onPress={() => log.setRecording(!log.recording)}
-      />
+      <Header title="Observations" onBack={onClose} />
+      <Card>
+        <View style={styles.line}>
+          <Icon name="record" color={log.recording ? 'error' : 'muted'} />
+          <Text variant="heading" accessibilityLiveRegion="polite">
+            {log.recording ? 'Recording' : 'Not recording'}
+          </Text>
+        </View>
+        <Text variant="small" tone="muted">
+          While recording, everything the watch and this app send to each other
+          is stored on this phone. It can include health data such as heart
+          rate, and the number this app logs in to the watch with. Nothing
+          leaves the phone unless you share it.
+        </Text>
+        <Button
+          label={log.recording ? 'Stop recording' : 'Start recording'}
+          look={log.recording ? 'quiet' : 'primary'}
+          onPress={() => log.setRecording(!log.recording)}
+        />
+      </Card>
       <Input
         label="Note, for example: pressed the button"
         value={note}
         onChangeText={setNote}
+        onSubmit={saveNote}
       />
-      <Button
-        secondary
-        label="Add note"
-        disabled={note.trim() === ''}
-        onPress={saveNote}
-      />
-      <View style={styles.row}>
+      <Row>
         <Button
-          secondary
+          look="quiet"
+          icon="plus"
+          label="Add note"
+          disabled={note.trim() === ''}
+          onPress={saveNote}
+        />
+        <Button
+          look="quiet"
+          icon="share"
           label="Share"
           disabled={log.count === 0}
           onPress={log.share}
         />
         <Button
-          secondary
+          look="destructive"
+          icon="trash"
           label="Delete all"
           disabled={log.count === 0}
           onPress={confirmClear}
         />
-      </View>
-      {log.error && <Text tone="error">{log.error}</Text>}
+      </Row>
+      {log.error && <ErrorNotice message={log.error} />}
+      {kinds.length > 1 && (
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.kinds}
+        >
+          <Chip
+            role="radio"
+            label="All"
+            value={filter === null}
+            onChange={() => setKind(null)}
+          />
+          {kinds.map(it => (
+            <Chip
+              key={it}
+              role="radio"
+              label={sentence(it)}
+              value={filter === it}
+              onChange={() => setKind(it)}
+            />
+          ))}
+        </ScrollView>
+      )}
       <Text variant="small" tone="muted">
         {log.count > log.latest.length
           ? `${log.count} entries, showing the latest ${log.latest.length}`
@@ -78,10 +133,21 @@ export function DiagnosticsScreen({ onClose }: { onClose: () => void }) {
 
   return (
     <FlatList
-      data={log.latest}
+      data={
+        filter === null
+          ? log.latest
+          : log.latest.filter(entry => entry.kind === filter)
+      }
       keyExtractor={entry => String(entry.id)}
       ListHeaderComponent={header}
-      contentContainerStyle={styles.content}
+      ListEmptyComponent={
+        <EmptyState
+          icon="list"
+          title="Nothing recorded"
+          message="Start recording, then use the watch or the app."
+        />
+      }
+      contentContainerStyle={screenContent}
       keyboardShouldPersistTaps="handled"
       renderItem={({ item }) => (
         <Entry
@@ -93,6 +159,9 @@ export function DiagnosticsScreen({ onClose }: { onClose: () => void }) {
     />
   );
 }
+
+/** "NOTIFICATION" as "Notification". */
+const sentence = (kind: Kind) => kind[0] + kind.slice(1).toLowerCase();
 
 function Entry({
   entry,
@@ -114,7 +183,7 @@ function Entry({
     >
       <Card>
         <Text variant="small" tone="muted">
-          {new Date(entry.atMs).toLocaleTimeString()} {entry.kind.toLowerCase()}
+          {new Date(entry.atMs).toLocaleTimeString()} {sentence(entry.kind)}
         </Text>
         {uuid && (
           <Text variant="mono">
@@ -147,7 +216,7 @@ function Entry({
 }
 
 const styles = StyleSheet.create({
-  content: { padding: 16, gap: 12 },
-  header: { gap: 12 },
-  row: { flexDirection: 'row', gap: 8, flexWrap: 'wrap' },
+  header: { gap: space.md },
+  line: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
+  kinds: { gap: space.sm },
 });

@@ -81,7 +81,13 @@ class WatchDatabase internal constructor(context: Context, name: String?) :
           .use { if (it.moveToFirst()) it.getString(0) else null }
 
   fun day(address: String, day: LocalDate): DaySummary =
-      DaySummary.of(day, records(address, DaySummary.startOf(day), DaySummary.endOf(day)))
+      DaySummary.of(day, records(address, day))
+
+  fun timeline(address: String, day: LocalDate): DayTimeline =
+      DayTimeline.of(day, records(address, day))
+
+  private fun records(address: String, day: LocalDate) =
+      records(address, DaySummary.startOf(day), DaySummary.endOf(day))
 
   /**
    * The records from [from] up to, but not including, [until]. Those of the same second stay in the

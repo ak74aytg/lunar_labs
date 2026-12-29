@@ -1,34 +1,31 @@
-import { useCallback, useEffect, useState } from 'react';
-import { errorMessage } from '../ble/BleClient';
-import type { Day } from '../watch/types';
+import { useCallback } from 'react';
 import { Watch } from '../watch/Watch';
+import { useLoaded } from './useLoaded';
 
-/** The measurements of one day that are stored on this phone. */
-export function useDay(daysAgo: number) {
-  const [day, setDay] = useState<Day | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [version, setVersion] = useState(0);
-
-  useEffect(() => {
-    let cancelled = false;
-    Watch.day(daysAgo).then(
-      found => {
-        if (!cancelled) {
-          setDay(found);
-          setError(null);
-        }
-      },
-      e => {
-        if (!cancelled) {
-          setError(errorMessage(e));
-        }
-      },
-    );
-    return () => {
-      cancelled = true;
-    };
+/**
+ * The measurements of one day that are stored on this phone. Reads them again when [version]
+ * changes.
+ */
+export function useDay(daysAgo: number, version: number) {
+  const load = useCallback(async () => {
+    const [day, timeline] = await Promise.all([
+      Watch.day(daysAgo),
+      Watch.timeline(daysAgo),
+    ]);
+    return { day, timeline, daysAgo, version };
   }, [daysAgo, version]);
+  return useLoaded(load);
+}
 
-  const reload = useCallback(() => setVersion(previous => previous + 1), []);
-  return { day, error, reload };
+/** [count] days in a row, the oldest first. The last one was [until] days ago. */
+export function useDays(count: number, until: number, version: number) {
+  const load = useCallback(async () => {
+    const days = await Promise.all(
+      Array.from({ length: count }, (_, index) =>
+        Watch.day(until + count - 1 - index),
+      ),
+    );
+    return { days, until, version };
+  }, [count, until, version]);
+  return useLoaded(load);
 }

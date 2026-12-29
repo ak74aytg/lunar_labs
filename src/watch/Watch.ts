@@ -1,5 +1,6 @@
 import type { EventSubscription } from 'react-native';
 import NativeLunarWatch from './NativeLunarWatch';
+import { knownStepGoal } from './stepGoal';
 import type {
   Alarm,
   CopyResult,
@@ -7,6 +8,7 @@ import type {
   Profile,
   Schedule,
   ScheduleSetting,
+  Timeline,
   WatchState,
 } from './types';
 
@@ -17,7 +19,10 @@ export const Watch = {
   pair: () => NativeLunarWatch.pair(),
   logIn: () => NativeLunarWatch.logIn(),
   /** Removes the pairing from this phone only. */
-  forget: () => NativeLunarWatch.forget(),
+  forget: async () => {
+    await NativeLunarWatch.forget();
+    knownStepGoal.set(null);
+  },
   /** Reads the battery level and sets the watch's clock. */
   refresh: () => NativeLunarWatch.refresh(),
   findWatch: () => NativeLunarWatch.findWatch(),
@@ -28,9 +33,19 @@ export const Watch = {
     NativeLunarWatch.copyMeasurements(deleteFromWatch),
   /** Measurements stored on this phone. Works without a connection. */
   day: (daysAgo: number): Promise<Day> => NativeLunarWatch.getDay(daysAgo),
+  /** When the measurements of [day] were taken. */
+  timeline: (daysAgo: number) =>
+    NativeLunarWatch.getTimeline(daysAgo) as Promise<Timeline>,
 
-  stepGoal: () => NativeLunarWatch.getStepGoal(),
-  setStepGoal: (steps: number) => NativeLunarWatch.setStepGoal(steps),
+  stepGoal: async () => {
+    const steps = await NativeLunarWatch.getStepGoal();
+    knownStepGoal.set(steps);
+    return steps;
+  },
+  setStepGoal: async (steps: number) => {
+    await NativeLunarWatch.setStepGoal(steps);
+    knownStepGoal.set(steps);
+  },
   hour12: () => NativeLunarWatch.getHour12(),
   setHour12: (on: boolean) => NativeLunarWatch.setHour12(on),
   profile: () => NativeLunarWatch.getProfile() as Promise<Profile>,

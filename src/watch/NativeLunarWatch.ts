@@ -52,6 +52,26 @@ type Day = {
   sleep?: Sleep | null;
 };
 
+type Point = {
+  minute: CodegenTypes.Int32;
+  value: CodegenTypes.Int32;
+};
+
+type SleepStage = {
+  kind: string;
+  startMinute: CodegenTypes.Int32;
+  endMinute: CodegenTypes.Int32;
+};
+
+type Timeline = {
+  steps?: CodegenTypes.Int32[] | null;
+  heartRate: Point[];
+  bloodOxygen: Point[];
+  hrv: Point[];
+  stress: Point[];
+  sleep: SleepStage[];
+};
+
 type Schedule = {
   enabled: boolean;
   startMinute: CodegenTypes.Int32;
@@ -85,6 +105,7 @@ export interface Spec extends TurboModule {
   stopRinging(): Promise<void>;
   copyMeasurements(deleteFromWatch: boolean): Promise<CopyResult>;
   getDay(daysAgo: CodegenTypes.Int32): Promise<Day>;
+  getTimeline(daysAgo: CodegenTypes.Int32): Promise<Timeline>;
   getStepGoal(): Promise<CodegenTypes.Int32>;
   setStepGoal(steps: CodegenTypes.Int32): Promise<void>;
   getHour12(): Promise<boolean>;

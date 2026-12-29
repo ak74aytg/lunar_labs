@@ -7,6 +7,7 @@ import com.facebook.react.bridge.WritableArray
 import com.facebook.react.bridge.WritableMap
 import com.lunarcompanion.protocol.watch.Alarm
 import com.lunarcompanion.protocol.watch.DaySummary
+import com.lunarcompanion.protocol.watch.DayTimeline
 import com.lunarcompanion.protocol.watch.Gender
 import com.lunarcompanion.protocol.watch.Profile
 import com.lunarcompanion.protocol.watch.Schedule
@@ -69,6 +70,26 @@ private fun DaySummary.Sleep.toMap(): WritableMap = map {
   putInt("light", light)
   putInt("rem", rem)
   putInt("awake", awake)
+}
+
+internal fun DayTimeline.toMap(): WritableMap = map {
+  putArray("steps", steps?.let { Arguments.createArray().also { hours -> it.forEach(hours::pushInt) } })
+  putArray("heartRate", heartRate.toArray { it.toMap() })
+  putArray("bloodOxygen", bloodOxygen.toArray { it.toMap() })
+  putArray("hrv", hrv.toArray { it.toMap() })
+  putArray("stress", stress.toArray { it.toMap() })
+  putArray("sleep", sleep.toArray { it.toMap() })
+}
+
+private fun DayTimeline.Point.toMap(): WritableMap = map {
+  putInt("minute", minute)
+  putInt("value", value)
+}
+
+private fun DayTimeline.SleepStage.toMap(): WritableMap = map {
+  putString("kind", kind.name)
+  putInt("startMinute", startMinute)
+  putInt("endMinute", endMinute)
 }
 
 internal fun Schedule.toMap(): WritableMap = map {
