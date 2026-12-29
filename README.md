@@ -116,5 +116,5 @@ npm run typecheck && npm run lint && npm test && npm run test:android
   connection may survive, but the app answers the watch only once you open it again. If a
   watch looks for the phone, the app rings only while it is open. The Lunar Discovery with firmware
   0.0.8 does not seem to have that function.
-- Release builds are signed with the public debug key from the React Native template. Create your own
-  key before distributing the app.
+- Release builds are signed with the key named by `LUNAR_STORE_FILE`, `LUNAR_STORE_PASSWORD` and
+  `LUNAR_KEY_ALIAS` in `~/.gradle/gradle.properties`. Without them a release build fails.
