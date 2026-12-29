@@ -1,13 +1,7 @@
-import { useEffect, useState } from 'react';
-import {
-  Alert,
-  BackHandler,
-  FlatList,
-  Pressable,
-  StyleSheet,
-  View,
-} from 'react-native';
+import { useState } from 'react';
+import { FlatList, Pressable, StyleSheet, View } from 'react-native';
 import { shortUuid, standardName } from '../ble/uuids';
+import { confirm } from '../components/confirm';
 import { Button, Card, Input, Text } from '../components/ui';
 import { useObservations } from '../hooks/useObservations';
 import { characteristicUuid, hexDump, parseHex } from '../protocol/hex';
@@ -18,14 +12,6 @@ export function DiagnosticsScreen({ onClose }: { onClose: () => void }) {
   const [note, setNote] = useState('');
   const [openId, setOpenId] = useState<number | null>(null);
 
-  useEffect(() => {
-    const back = BackHandler.addEventListener('hardwareBackPress', () => {
-      onClose();
-      return true;
-    });
-    return () => back.remove();
-  }, [onClose]);
-
   const saveNote = async () => {
     if (await log.addNote(note.trim())) {
       setNote('');
@@ -33,22 +19,22 @@ export function DiagnosticsScreen({ onClose }: { onClose: () => void }) {
   };
 
   const confirmClear = () =>
-    Alert.alert(
-      'Delete all observations?',
-      `${log.count} entries on this phone will be deleted. This cannot be undone.`,
-      [
-        { text: 'Cancel', style: 'cancel' },
-        { text: 'Delete', style: 'destructive', onPress: log.clear },
-      ],
-    );
+    confirm({
+      title: 'Delete all observations?',
+      message: `${log.count} entries on this phone will be deleted. This cannot be undone.`,
+      action: 'Delete',
+      destructive: true,
+      onConfirm: log.clear,
+    });
 
   const header = (
     <View style={styles.header}>
       <Button secondary label="Back" onPress={onClose} />
       <Text variant="title">Observations</Text>
       <Text tone="muted">
-        While recording, everything the watch sends is stored on this phone. It
-        can include health data such as heart rate. Nothing leaves the phone
+        While recording, everything the watch and this app send to each other is
+        stored on this phone. It can include health data such as heart rate, and
+        the number this app logs in to the watch with. Nothing leaves the phone
         unless you share it.
       </Text>
       <Button

@@ -5,6 +5,7 @@ import com.lunarcompanion.protocol.ObservationKind.NOTE
 import com.lunarcompanion.protocol.ObservationKind.NOTIFICATION
 import com.lunarcompanion.protocol.ObservationKind.READ
 import com.lunarcompanion.protocol.ObservationKind.SERVICES
+import com.lunarcompanion.protocol.ObservationKind.WRITE
 import org.json.JSONObject
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -51,10 +52,11 @@ class ObservationRecorderTest {
     recorder.onConnected("Watch")
     recorder.onServices("s1")
     recorder.setRecording(true) {}
+    recorder.onWrite("d", byteArrayOf(1))
     recorder.onNotification("c", byteArrayOf(0, -1))
 
     val found = all()
-    assertEquals(listOf(CONNECTED, SERVICES, NOTIFICATION), found.map { it.kind })
+    assertEquals(listOf(CONNECTED, SERVICES, WRITE, NOTIFICATION), found.map { it.kind })
     assertTrue(found.all { it.device == "Watch" })
     assertArrayEquals(byteArrayOf(0, -1), found.last().value)
   }

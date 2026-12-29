@@ -9,6 +9,7 @@ export type Observation = {
     | 'SERVICES'
     | 'READ'
     | 'NOTIFICATION'
+    | 'WRITE'
     | 'SUBSCRIBED'
     | 'UNSUBSCRIBED'
     | 'NOTE';

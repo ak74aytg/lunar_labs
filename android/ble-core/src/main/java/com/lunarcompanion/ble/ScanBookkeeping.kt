@@ -22,7 +22,8 @@ internal class ScanAggregator {
     devices[address] =
         DiscoveredDevice(
             address = address,
-            name = name?.takeIf { it.isNotBlank() } ?: previous?.name,
+            // Some devices end their name with a zero byte.
+            name = name?.trimEnd('\u0000')?.takeIf { it.isNotBlank() } ?: previous?.name,
             rssi = rssi,
             serviceUuids = (previous?.serviceUuids.orEmpty() + serviceUuids).distinct(),
             connectable = connectable,

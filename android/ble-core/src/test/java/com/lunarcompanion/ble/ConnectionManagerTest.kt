@@ -1,6 +1,7 @@
 package com.lunarcompanion.ble
 
 import android.bluetooth.BluetoothGattCharacteristic
+import android.bluetooth.BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE
 import android.bluetooth.BluetoothGattDescriptor
 import android.bluetooth.BluetoothGattService
 import android.os.Handler
@@ -15,6 +16,7 @@ import com.lunarcompanion.ble.ConnectionPhase.WAITING_FOR_BLUETOOTH
 import java.time.Duration
 import java.util.UUID
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
@@ -30,6 +32,9 @@ class ConnectionManagerTest {
   private val states = mutableListOf<ConnectionState>()
   private val changes = mutableListOf<SubscriptionChange>()
   private val notifications = mutableListOf<Pair<String, ByteArray>>()
+  private val watchData = mutableListOf<ByteArray>()
+  private var channelsClosed = 0
+  private val writes = mutableListOf<Pair<String, ByteArray>>()
   private val links = mutableListOf<FakeLink>()
 
   private val manager =
@@ -47,6 +52,18 @@ class ConnectionManagerTest {
             override fun onNotification(characteristicId: String, value: ByteArray) {
               notifications += characteristicId to value
             }
+
+            override fun onWatchData(packet: ByteArray) {
+              watchData += packet
+            }
+
+            override fun onWatchChannelClosed() {
+              channelsClosed++
+            }
+
+            override fun onWrite(characteristicId: String, value: ByteArray) {
+              writes += characteristicId to value
+            }
           },
       )
 
@@ -56,8 +73,8 @@ class ConnectionManagerTest {
   private val phases
     get() = states.map { it.phase }
 
-  private fun connect() =
-      manager.connect({ FakeLink(it).also(links::add) }, "AA:BB", "Watch")
+  private fun connect(watch: Boolean = false) =
+      manager.connect({ FakeLink(it, watch).also(links::add) }, "AA:BB", "Watch")
 
   private fun becomeReady() {
     link.listener.onLinkState(0, true)
@@ -288,27 +305,198 @@ class ConnectionManagerTest {
     connect()
     assertEquals(BleErrorCode.ALREADY_CONNECTED, code { connect() })
   }
+
+  @Test
+  fun `opens the watch channel step by step`() {
+    connect(watch = true)
+    becomeReady()
+    assertTrue(manager.state.hasWatchChannel)
+    assertTrue(link.configured.isEmpty())
+
+    var opened: Result<Unit>? = null
+    manager.openChannel { opened = it }
+    assertEquals(listOf(NotificationMode.NOTIFY), link.configured)
+    link.listener.onNotificationConfigWritten(link.answerCccd, 0)
+    advance(ConnectionManager.CHANNEL_PAUSE_MS - 1)
+    assertNull(link.requestedMtu)
+    advance(1)
+    assertEquals(512, link.requestedMtu)
+    assertNull(opened)
+    link.listener.onMtuChanged(103, 0)
+
+    assertTrue(opened!!.isSuccess)
+    assertTrue(link.written.isEmpty())
+    manager.send(ByteArray(250)) {}
+    repeat(3) { link.listener.onCommandWritten(0) }
+    assertEquals(listOf(100, 100, 50), link.written.map { it.size })
+  }
+
+  @Test
+  fun `opens the watch channel even if packets stay small`() {
+    connect(watch = true)
+    becomeReady()
+    var opened: Result<Unit>? = null
+    manager.openChannel { opened = it }
+    link.listener.onNotificationConfigWritten(link.answerCccd, 0)
+    advance(ConnectionManager.CHANNEL_PAUSE_MS)
+    link.listener.onMtuChanged(23, 6)
+
+    assertTrue(opened!!.isSuccess)
+    manager.send(ByteArray(21)) {}
+    assertEquals(20, link.written.single().size)
+  }
+
+  @Test
+  fun `sends messages whole and one after the other`() {
+    connect(watch = true)
+    becomeReady()
+    val results = mutableListOf<Boolean>()
+    manager.send(ByteArray(45) { 1 }) { results += it.isSuccess }
+    manager.send(byteArrayOf(2)) { results += it.isSuccess }
+    assertEquals(1, link.written.size)
+    repeat(3) { link.listener.onCommandWritten(0) }
+    assertEquals(listOf(true), results)
+    link.listener.onCommandWritten(0)
+
+    assertEquals(listOf(true, true), results)
+    val sizeAndContent = link.written.map { it.size to it.toSet().single().toInt() }
+    assertEquals(listOf(20 to 1, 20 to 1, 5 to 1, 1 to 2), sizeAndContent)
+    assertEquals(link.written, writes.map { it.second })
+    assertEquals(idOf(link.command), writes.map { it.first }.toSet().single())
+  }
+
+  @Test
+  fun `a failed packet ends its message only`() {
+    connect(watch = true)
+    becomeReady()
+    val results = mutableListOf<Boolean>()
+    manager.send(ByteArray(45)) { results += it.isSuccess }
+    manager.send(byteArrayOf(2)) { results += it.isSuccess }
+    link.listener.onCommandWritten(133)
+    link.listener.onCommandWritten(0)
+
+    assertEquals(listOf(false, true), results)
+    assertEquals(listOf(20, 1), link.written.map { it.size })
+  }
+
+  @Test
+  fun `does not open the watch channel without notifications`() {
+    connect(watch = true)
+    becomeReady()
+    var opened: Result<Unit>? = null
+    manager.openChannel { opened = it }
+    link.listener.onNotificationConfigWritten(link.answerCccd, 133)
+
+    assertTrue(opened!!.isFailure)
+    advance(ConnectionManager.CHANNEL_PAUSE_MS)
+    assertNull(link.requestedMtu)
+  }
+
+  @Test
+  fun `has no watch channel from the moment the user disconnects`() {
+    connect(watch = true)
+    becomeReady()
+    manager.disconnect()
+    assertEquals(DISCONNECTING, manager.state.phase)
+    assertFalse(manager.state.hasWatchChannel)
+  }
+
+  @Test
+  fun `a lost link ends the work on the watch channel`() {
+    connect(watch = true)
+    becomeReady()
+    val results = mutableListOf<Boolean>()
+    manager.openChannel { results += it.isSuccess }
+    link.listener.onNotificationConfigWritten(link.answerCccd, 0)
+    manager.send(byteArrayOf(1)) { results += it.isSuccess }
+    // This happens during the pause.
+    link.listener.onLinkState(8, false)
+
+    assertEquals(listOf(false, false), results)
+    assertFalse(manager.state.hasWatchChannel)
+    advance(ConnectionManager.CHANNEL_PAUSE_MS)
+    assertEquals(2, results.size)
+    assertTrue(links.all { it.written.isEmpty() && it.requestedMtu == null })
+  }
+
+  @Test
+  fun `a message survives a change of services`() {
+    connect(watch = true)
+    becomeReady()
+    var sent: Result<Unit>? = null
+    manager.send(ByteArray(30)) { sent = it }
+    link.listener.onServicesChanged()
+    assertFalse(manager.state.hasWatchChannel)
+    repeat(2) { link.listener.onCommandWritten(0) }
+
+    assertTrue(sent!!.isSuccess)
+    link.listener.onServicesDiscovered(0)
+    assertTrue(manager.state.hasWatchChannel)
+  }
+
+  @Test
+  fun `tells watch data from other notifications`() {
+    connect(watch = true)
+    becomeReady()
+    link.listener.onNotification(link.notifying, byteArrayOf(1))
+    link.listener.onNotification(link.answer, byteArrayOf(2))
+
+    assertEquals(2, notifications.size)
+    assertEquals(listOf<Byte>(2), watchData.single().toList())
+  }
+
+  @Test
+  fun `tells when the watch channel is no longer listened to`() {
+    connect(watch = true)
+    becomeReady()
+    manager.subscribe(idOf(link.notifying)) {}
+    link.listener.onNotificationConfigWritten(link.cccd, 0)
+    manager.unsubscribe(idOf(link.notifying)) {}
+    link.listener.onNotificationConfigWritten(link.cccd, 0)
+    manager.subscribe(idOf(link.answer)) {}
+    link.listener.onNotificationConfigWritten(link.answerCccd, 0)
+    assertEquals(0, channelsClosed)
+
+    manager.unsubscribe(idOf(link.answer)) {}
+    link.listener.onNotificationConfigWritten(link.answerCccd, 0)
+    assertEquals(1, channelsClosed)
+  }
+
+  @Test
+  fun `sends nothing to other devices`() {
+    connect()
+    becomeReady()
+    assertFalse(manager.state.hasWatchChannel)
+    val missing = BleErrorCode.UNKNOWN_CHARACTERISTIC
+    assertEquals(missing, code { manager.openChannel {} })
+    assertEquals(missing, code { manager.send(byteArrayOf(1)) {} })
+    assertTrue(link.configured.isEmpty() && link.written.isEmpty())
+  }
 }
 
-private class FakeLink(val listener: GattLinkListener) : GattLink {
+private class FakeLink(val listener: GattLinkListener, watch: Boolean) : GattLink {
   val readable = characteristic(1, BluetoothGattCharacteristic.PROPERTY_READ)
   val notifying = characteristic(2, BluetoothGattCharacteristic.PROPERTY_NOTIFY)
   val writeOnly = characteristic(3, BluetoothGattCharacteristic.PROPERTY_WRITE)
   val cccd =
       BluetoothGattDescriptor(CCCD_UUID, BluetoothGattDescriptor.PERMISSION_WRITE)
           .also(notifying::addDescriptor)
+  val command = characteristic(WatchChannel.COMMAND_UUID, PROPERTY_WRITE_NO_RESPONSE)
+  val answer = characteristic(WatchChannel.ANSWER_UUID, BluetoothGattCharacteristic.PROPERTY_NOTIFY)
+  val answerCccd =
+      BluetoothGattDescriptor(CCCD_UUID, BluetoothGattDescriptor.PERMISSION_WRITE)
+          .also(answer::addDescriptor)
   var reads = 0
   var discoveries = 0
   var closed = false
   val configured = mutableListOf<NotificationMode>()
+  var requestedMtu: Int? = null
+  val written = mutableListOf<ByteArray>()
 
   override val services =
-      listOf(
-          BluetoothGattService(UUID(0, 0), BluetoothGattService.SERVICE_TYPE_PRIMARY).apply {
-            addCharacteristic(readable)
-            addCharacteristic(notifying)
-            addCharacteristic(writeOnly)
-          }
+      listOfNotNull(
+          service(UUID(0, 0), readable, notifying, writeOnly),
+          if (watch) service(WatchChannel.SERVICE_UUID, command, answer) else null,
       )
 
   override fun discoverServices() = true.also { discoveries++ }
@@ -323,12 +511,23 @@ private class FakeLink(val listener: GattLinkListener) : GattLink {
   override fun writeNotificationConfig(cccd: BluetoothGattDescriptor, mode: NotificationMode) =
       configured.add(mode)
 
+  override fun requestMtu(mtu: Int) = true.also { requestedMtu = mtu }
+
+  override fun writeCommand(packet: ByteArray) = written.add(packet)
+
   override fun disconnect() = Unit
 
   override fun close() {
     closed = true
   }
 
-  private fun characteristic(id: Long, properties: Int) =
-      BluetoothGattCharacteristic(UUID(0, id), properties, 0)
+  private fun characteristic(id: Long, properties: Int) = characteristic(UUID(0, id), properties)
+
+  private fun characteristic(uuid: UUID, properties: Int) =
+      BluetoothGattCharacteristic(uuid, properties, 0)
+
+  private fun service(uuid: UUID, vararg characteristics: BluetoothGattCharacteristic) =
+      BluetoothGattService(uuid, BluetoothGattService.SERVICE_TYPE_PRIMARY).apply {
+        characteristics.forEach(::addCharacteristic)
+      }
 }

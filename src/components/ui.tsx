@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import type { ComponentProps, ReactNode } from 'react';
 import {
   Pressable,
   StyleSheet,
@@ -69,21 +69,25 @@ export function Toggle({
   label,
   value,
   onChange,
+  disabled = false,
 }: {
   label: string;
   value: boolean;
   onChange: (value: boolean) => void;
+  disabled?: boolean;
 }) {
   const theme = useTheme();
   return (
     <Pressable
       accessibilityRole="switch"
-      accessibilityState={{ checked: value }}
+      accessibilityState={{ checked: value, disabled }}
+      disabled={disabled}
       onPress={() => onChange(!value)}
       style={[
         styles.toggle,
         { borderColor: value ? theme.accent : theme.border },
         value && { backgroundColor: theme.accent },
+        disabled && styles.dimmed,
       ]}
     >
       <RNText style={{ color: value ? theme.onAccent : theme.muted }}>
@@ -97,21 +101,26 @@ export function Input({
   label,
   value,
   onChangeText,
+  numeric = false,
+  placeholder = label,
 }: {
   label: string;
   value: string;
   onChangeText: (value: string) => void;
+  numeric?: boolean;
+  placeholder?: string;
 }) {
   const theme = useTheme();
   return (
     <TextInput
       accessibilityLabel={label}
-      placeholder={label}
+      placeholder={placeholder}
       placeholderTextColor={theme.muted}
       value={value}
       onChangeText={onChangeText}
       autoCapitalize="none"
       autoCorrect={false}
+      keyboardType={numeric ? 'number-pad' : 'default'}
       style={[
         styles.input,
         {
@@ -122,6 +131,22 @@ export function Input({
       ]}
     />
   );
+}
+
+/** An input whose label stays visible once something is entered. */
+export function Field(props: ComponentProps<typeof Input>) {
+  return (
+    <View style={styles.field}>
+      <Text variant="small" tone="muted" importantForAccessibility="no">
+        {props.label}
+      </Text>
+      <Input {...props} placeholder="" />
+    </View>
+  );
+}
+
+export function Row({ children }: { children: ReactNode }) {
+  return <View style={styles.row}>{children}</View>;
 }
 
 export function Card({ children }: { children: ReactNode }) {
@@ -168,5 +193,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     fontSize: 15,
   },
+  field: { gap: 4 },
+  row: { flexDirection: 'row', gap: 8, flexWrap: 'wrap' },
   card: { borderWidth: 1, borderRadius: 12, padding: 14, gap: 8 },
 });

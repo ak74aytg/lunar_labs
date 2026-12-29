@@ -69,6 +69,9 @@ internal constructor(
   fun onNotification(characteristicId: String, value: ByteArray) =
       record(ObservationKind.NOTIFICATION, characteristicId, value)
 
+  fun onWrite(characteristicId: String, value: ByteArray) =
+      record(ObservationKind.WRITE, characteristicId, value)
+
   fun onSubscriptionChange(characteristicId: String, subscribed: Boolean) =
       record(
           if (subscribed) ObservationKind.SUBSCRIBED else ObservationKind.UNSUBSCRIBED,

@@ -7,6 +7,8 @@ enum class ObservationKind {
   SERVICES,
   READ,
   NOTIFICATION,
+  /** A packet this app sent. */
+  WRITE,
   SUBSCRIBED,
   UNSUBSCRIBED,
   /** Written by the user, to tie traffic to something they did. */

@@ -1,56 +1,43 @@
-import { Alert, ScrollView, StyleSheet, View } from 'react-native';
-import { BleClient } from '../ble/BleClient';
+import { ScrollView, StyleSheet, View } from 'react-native';
 import type { ConnectionState, GattCharacteristic } from '../ble/types';
 import { shortUuid, standardName } from '../ble/uuids';
+import { confirm } from '../components/confirm';
+import { ConnectionCard } from '../components/ConnectionCard';
 import { Button, Card, Text } from '../components/ui';
 import { useGatt, type ValueEntry } from '../hooks/useGatt';
 
 export function DeviceScreen({
   connection,
   onOpenLog,
+  onClose,
 }: {
   connection: ConnectionState;
   onOpenLog: () => void;
+  /** Set if this is not the main screen. */
+  onClose?: () => void;
 }) {
   const gatt = useGatt(connection.phase);
   const ready = connection.phase === 'READY';
   const deviceName = connection.name ?? 'Unnamed device';
 
   const confirmSubscribe = (characteristic: GattCharacteristic) =>
-    Alert.alert(
-      'Receive notifications?',
-      `${deviceName} will send data to this phone whenever ${label(
+    confirm({
+      title: 'Receive notifications?',
+      message: `${deviceName} will send data to this phone whenever ${label(
         characteristic.uuid,
       )} changes. This changes a standard notification setting on the device. It is restored after a reconnection, until you stop it or disconnect.`,
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Receive',
-          onPress: () => gatt.subscribe(characteristic.id),
-        },
-      ],
-    );
+      action: 'Receive',
+      onConfirm: () => gatt.subscribe(characteristic.id),
+    });
 
   return (
     <ScrollView contentContainerStyle={styles.content}>
+      {onClose && <Button secondary label="Back" onPress={onClose} />}
       <Text variant="title">{deviceName}</Text>
       <Text variant="mono" tone="muted">
         {connection.address}
       </Text>
-      <Card>
-        <Text variant="heading" accessibilityLiveRegion="polite">
-          {describeConnection(connection)}
-        </Text>
-        {connection.error && (
-          <Text tone="error">{connection.error.message}</Text>
-        )}
-        <Button
-          secondary
-          label={ready ? 'Disconnect' : 'Stop connecting'}
-          disabled={connection.phase === 'DISCONNECTING'}
-          onPress={() => BleClient.disconnect()}
-        />
-      </Card>
+      <ConnectionCard connection={connection} />
       <Button secondary label="Observations" onPress={onOpenLog} />
       {gatt.servicesError && <Text tone="error">{gatt.servicesError}</Text>}
       {gatt.services.map(service => (
@@ -153,33 +140,6 @@ function Characteristic({
 
 function label(uuid: string): string {
   return standardName(uuid) ?? `characteristic ${shortUuid(uuid)}`;
-}
-
-function describeConnection({
-  phase,
-  attempt,
-  retryInMs,
-}: ConnectionState): string {
-  const retry =
-    retryInMs != null
-      ? `, retry ${attempt} in ${Math.round(retryInMs / 1000)} s`
-      : '';
-  switch (phase) {
-    case 'DISCONNECTED':
-      return 'Disconnected';
-    case 'CONNECTING':
-      return `Connecting${retry}`;
-    case 'DISCOVERING_SERVICES':
-      return 'Reading the list of services';
-    case 'READY':
-      return 'Connected';
-    case 'RECONNECTING':
-      return `Reconnecting${retry}`;
-    case 'WAITING_FOR_BLUETOOTH':
-      return 'Waiting for Bluetooth to be turned on';
-    case 'DISCONNECTING':
-      return 'Disconnecting';
-  }
 }
 
 const styles = StyleSheet.create({

@@ -75,6 +75,8 @@ data class ConnectionState(
     val retryInMs: Long? = null,
     /** Why the link was last lost, or why connecting was given up. */
     val error: BleException? = null,
+    /** The device is ready and has the watch's data channel. */
+    val hasWatchChannel: Boolean = false,
 )
 
 data class CharacteristicInfo(
@@ -115,4 +117,13 @@ interface BleEventListener {
   fun onSubscriptionChange(change: SubscriptionChange)
 
   fun onNotification(characteristicId: String, value: ByteArray, receivedAtMs: Long)
+
+  /** A packet from the watch's data channel. Also reported as a notification. */
+  fun onWatchData(packet: ByteArray) = Unit
+
+  /** Notifications of the watch's data channel were stopped, so nothing more arrives on it. */
+  fun onWatchChannelClosed() = Unit
+
+  /** A packet this app is sending on the watch's data channel. */
+  fun onWrite(characteristicId: String, value: ByteArray) = Unit
 }
