@@ -1,5 +1,5 @@
-// Records and exports raw BLE observations. Independent of both React Native and
-// :ble-core, so it can never send anything to a device.
+// The watch's protocol, and storage of measurements and raw BLE observations. Independent of both
+// React Native and :ble-core: only the app module can connect it to a device.
 apply plugin: "com.android.library"
 apply plugin: "org.jetbrains.kotlin.android"
 

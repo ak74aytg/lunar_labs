@@ -29,6 +29,15 @@ internal class ConnectionManager(
     fun onSubscriptionChange(change: SubscriptionChange)
 
     fun onNotification(characteristicId: String, value: ByteArray)
+
+    /** A packet that arrived on the [WatchChannel]. Also reported as a notification. */
+    fun onWatchData(packet: ByteArray)
+
+    /** Notifications of the [WatchChannel] were stopped, so nothing more arrives on it. */
+    fun onWatchChannelClosed()
+
+    /** A packet that was handed to Android for sending. */
+    fun onWrite(characteristicId: String, value: ByteArray)
   }
 
   private class Target(val connector: GattConnector, val address: String, val name: String?) {
@@ -52,6 +61,20 @@ internal class ConnectionManager(
         val mode: NotificationMode,
         val done: (Result<Unit>) -> Unit,
     ) : Operation
+
+    /** Leaves the device alone for a moment. */
+    class Pause(val done: (Result<Unit>) -> Unit) : Operation
+
+    class RequestMtu(val done: (Result<Unit>) -> Unit) : Operation
+
+    /** One message, so that nothing else can get in between its packets. */
+    class Send(
+        val characteristicId: String,
+        val message: ByteArray,
+        val done: (Result<Unit>) -> Unit,
+    ) : Operation {
+      var sent = 0
+    }
   }
 
   private var target: Target? = null
@@ -166,10 +189,32 @@ internal class ConnectionManager(
     val target = target!!
     session.configure(characteristicId, enable = false) { result ->
       // Even if the device did not confirm, the phone stopped listening and will not resubscribe.
-      target.subscriptions -= characteristicId
-      listener.onSubscriptionChange(SubscriptionChange(characteristicId, false))
+      dropSubscription(target, characteristicId)
       done(result)
     }
+  }
+
+  /**
+   * Listens to the watch's data channel and agrees on a packet size. The order and the pause are
+   * the ones of boAt Crest.
+   */
+  fun openChannel(done: (Result<Unit>) -> Unit) {
+    val session = readySession()
+    subscribe(session.requireChannel().answer.handle()) { subscribed ->
+      if (subscribed.isSuccess) session.prepareChannel(done) else done(subscribed)
+    }
+  }
+
+  /** Sends one message on the watch's data channel, in as many packets as it needs. */
+  fun send(message: ByteArray, done: (Result<Unit>) -> Unit) {
+    val session = readySession()
+    session.enqueue(Operation.Send(session.requireChannel().command.handle(), message, done))
+  }
+
+  private fun dropSubscription(target: Target, id: String, error: BleException? = null) {
+    target.subscriptions -= id
+    listener.onSubscriptionChange(SubscriptionChange(id, false, error))
+    if (id == session?.channel?.answer?.handle()) listener.onWatchChannelClosed()
   }
 
   private fun openLink(target: Target) {
@@ -188,7 +233,15 @@ internal class ConnectionManager(
       error: BleException? = null,
   ) {
     state =
-        ConnectionState(phase, target.address, target.name, target.attempt, retryInMs, error)
+        ConnectionState(
+            phase,
+            target.address,
+            target.name,
+            target.attempt,
+            retryInMs,
+            error,
+            hasWatchChannel = phase == ConnectionPhase.READY && session?.channel != null,
+        )
     listener.onConnectionState(state)
   }
 
@@ -245,6 +298,11 @@ internal class ConnectionManager(
     var connected = false
       private set
 
+    /** Set once the services are known. */
+    var channel: WatchChannel? = null
+      private set
+
+    private var mtu = DEFAULT_MTU
     private var readyAtMs: Long? = null
     private var disconnecting = false
     private val queue = ArrayDeque<Operation>()
@@ -258,6 +316,9 @@ internal class ConnectionManager(
       lose(BleException(BleErrorCode.TIMEOUT, "The device stopped responding"))
     }
     private val disconnectTimeout = Runnable { finish(null) }
+    private val pauseEnd = Runnable {
+      (current as? Operation.Pause)?.let { complete(it, Result.success(ByteArray(0))) }
+    }
 
     private val isCurrent
       get() = session === this
@@ -331,6 +392,29 @@ internal class ConnectionManager(
       )
     }
 
+    fun requireChannel(): WatchChannel =
+        channel
+            ?: throw BleException(
+                BleErrorCode.UNKNOWN_CHARACTERISTIC,
+                "The device does not have the watch's data channel",
+            )
+
+    fun prepareChannel(done: (Result<Unit>) -> Unit) =
+        enqueue(
+            Operation.Pause { paused ->
+              if (paused.isFailure) {
+                done(paused)
+              } else {
+                enqueue(
+                    Operation.RequestMtu { agreed ->
+                      // Smaller packets work as well, as long as the link is up.
+                      done(if (isCurrent && !disconnecting) Result.success(Unit) else agreed)
+                    }
+                )
+              }
+            }
+        )
+
     fun enqueue(operation: Operation) {
       queue.addLast(operation)
       runNext()
@@ -351,15 +435,20 @@ internal class ConnectionManager(
                     operation.characteristic,
                     operation.mode != NotificationMode.OFF,
                 ) && link.writeNotificationConfig(operation.cccd, operation.mode)
+            is Operation.Pause -> handler.postDelayed(pauseEnd, CHANNEL_PAUSE_MS)
+            is Operation.RequestMtu -> link.requestMtu(PREFERRED_MTU)
+            is Operation.Send -> sendPacket(operation)
           }
-      if (!started) {
-        complete(
-            operation,
-            Result.failure(
-                BleException(BleErrorCode.GATT_ERROR, "Android could not start the operation")
-            ),
-        )
-      }
+      if (!started) complete(operation, Result.failure(notStarted()))
+    }
+
+    private fun sendPacket(operation: Operation.Send): Boolean {
+      val end = minOf(operation.sent + mtu - ATT_HEADER_SIZE, operation.message.size)
+      val packet = operation.message.copyOfRange(operation.sent, end)
+      if (!link!!.writeCommand(packet)) return false
+      operation.sent = end
+      listener.onWrite(operation.characteristicId, packet)
+      return true
     }
 
     private fun complete(operation: Operation, result: Result<ByteArray>) {
@@ -380,11 +469,15 @@ internal class ConnectionManager(
           }
           operation.done(result.map {})
         }
+        is Operation.Pause -> operation.done(result.map {})
+        is Operation.RequestMtu -> operation.done(result.map {})
+        is Operation.Send -> operation.done(result.map {})
       }
     }
 
     private fun failOperations(error: BleException) {
       handler.removeCallbacks(operationTimeout)
+      handler.removeCallbacks(pauseEnd)
       val pending = listOfNotNull(current) + queue
       current = null
       queue.clear()
@@ -392,12 +485,14 @@ internal class ConnectionManager(
     }
 
     private fun discover() {
+      channel = null
       publish(target, ConnectionPhase.DISCOVERING_SERVICES)
       enqueue(Operation.Discover)
     }
 
     private fun becomeReady() {
       target.wasReady = true
+      channel = WatchChannel.find(link!!.services)
       if (readyAtMs == null) readyAtMs = SystemClock.elapsedRealtime()
       publish(target, ConnectionPhase.READY)
       restoreSubscriptions()
@@ -409,17 +504,12 @@ internal class ConnectionManager(
           configure(id, enable = true) { result ->
             val error = result.exceptionOrNull() as BleException?
             // If the link itself went down, the next connection tries again.
-            if (error != null && isCurrent) dropSubscription(id, error)
+            if (error != null && isCurrent) dropSubscription(target, id, error)
           }
         } catch (e: BleException) {
-          dropSubscription(id, e)
+          dropSubscription(target, id, e)
         }
       }
-    }
-
-    private fun dropSubscription(id: String, error: BleException) {
-      target.subscriptions -= id
-      listener.onSubscriptionChange(SubscriptionChange(id, false, error))
     }
 
     override fun onLinkState(status: Int, connected: Boolean) {
@@ -463,7 +553,10 @@ internal class ConnectionManager(
     }
 
     override fun onNotification(characteristic: BluetoothGattCharacteristic, value: ByteArray) {
-      if (isCurrent) listener.onNotification(characteristic.handle(), value)
+      if (!isCurrent) return
+      val id = characteristic.handle()
+      listener.onNotification(id, value)
+      if (id == channel?.answer?.handle()) listener.onWatchData(value)
     }
 
     override fun onNotificationConfigWritten(cccd: BluetoothGattDescriptor, status: Int) {
@@ -471,6 +564,26 @@ internal class ConnectionManager(
       if (!isCurrent || operation.characteristic.handle() != cccd.characteristic.handle()) return
       complete(operation, resultOf(status, ByteArray(0)))
     }
+
+    override fun onMtuChanged(mtu: Int, status: Int) {
+      // The device can start this as well.
+      if (status == BluetoothGatt.GATT_SUCCESS) this.mtu = mtu
+      val operation = current as? Operation.RequestMtu ?: return
+      if (isCurrent) complete(operation, resultOf(status, ByteArray(0)))
+    }
+
+    override fun onCommandWritten(status: Int) {
+      val operation = current as? Operation.Send ?: return
+      if (!isCurrent) return
+      if (status != BluetoothGatt.GATT_SUCCESS || operation.sent == operation.message.size) {
+        complete(operation, resultOf(status, ByteArray(0)))
+      } else if (!sendPacket(operation)) {
+        complete(operation, Result.failure(notStarted()))
+      }
+    }
+
+    private fun notStarted() =
+        BleException(BleErrorCode.GATT_ERROR, "Android could not start the operation")
 
     private fun resultOf(status: Int, value: ByteArray): Result<ByteArray> =
         if (status == BluetoothGatt.GATT_SUCCESS) Result.success(value)
@@ -484,6 +597,12 @@ internal class ConnectionManager(
     const val OPERATION_TIMEOUT_MS = 35_000L
     const val DISCONNECT_TIMEOUT_MS = 3_000L
     const val STABLE_AFTER_MS = 30_000L
+    const val CHANNEL_PAUSE_MS = 1_000L
+    const val PREFERRED_MTU = 512
+    /** What every Bluetooth Low Energy device supports. */
+    const val DEFAULT_MTU = 23
+    /** Bytes of every packet that are not payload. */
+    const val ATT_HEADER_SIZE = 3
   }
 }
 

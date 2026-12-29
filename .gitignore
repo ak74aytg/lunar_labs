@@ -78,3 +78,6 @@ yarn-error.log
 *.jsonl
 *btsnoop*
 bugreport*
+
+# Apps under study belong to their makers
+*.apk

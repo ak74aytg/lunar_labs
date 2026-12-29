@@ -25,6 +25,13 @@ class BookkeepingTest {
   }
 
   @Test
+  fun `cuts off the zero byte that ends the name of the watch`() {
+    val aggregator = ScanAggregator()
+    aggregator.add("AA", "LDISCOVERY2026_1234\u0000", -50, emptyList(), true, 1)
+    assertEquals("LDISCOVERY2026_1234", aggregator.get("AA")?.name)
+  }
+
+  @Test
   fun `refuses a sixth scan within thirty seconds`() {
     val limiter = ScanStartLimiter()
     repeat(5) { assertEquals(0, limiter.tryStart(it * 1_000L)) }

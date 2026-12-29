@@ -7,14 +7,15 @@ import { shortUuid, standardName } from '../ble/uuids';
 import { Setup } from '../components/Setup';
 import { Button, Card, Input, Text, Toggle } from '../components/ui';
 import { useAdapterStatus } from '../hooks/useAdapterStatus';
+import type { Page } from '../hooks/usePages';
 import { useScan } from '../hooks/useScan';
 
 export function DiscoveryScreen({
   notice,
-  onOpenLog,
+  onOpen,
 }: {
   notice: string | null;
-  onOpenLog: () => void;
+  onOpen: (page: Page) => void;
 }) {
   const { status, refresh } = useAdapterStatus();
   const scan = useScan();
@@ -45,13 +46,23 @@ export function DiscoveryScreen({
       {notice && <Text tone="error">{notice}</Text>}
       {status && !usable && <Setup status={status} onChanged={refresh} />}
       {usable && (
+        <Button
+          label={scan.scanning ? 'Stop scanning' : 'Scan for devices'}
+          secondary={scan.scanning}
+          onPress={scan.scanning ? scan.stop : scan.start}
+        />
+      )}
+      {/* Both are stored on this phone and need no Bluetooth. */}
+      <View style={styles.row}>
+        <Button
+          secondary
+          label="Measurements"
+          onPress={() => onOpen('measurements')}
+        />
+        <Button secondary label="Observations" onPress={() => onOpen('log')} />
+      </View>
+      {usable && (
         <>
-          <Button
-            label={scan.scanning ? 'Stop scanning' : 'Scan for devices'}
-            secondary={scan.scanning}
-            onPress={scan.scanning ? scan.stop : scan.start}
-          />
-          <Button secondary label="Observations" onPress={onOpenLog} />
           <Input
             label="Filter by name or address"
             value={query}

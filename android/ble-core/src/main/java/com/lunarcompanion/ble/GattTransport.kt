@@ -21,8 +21,9 @@ import android.os.Handler
 /**
  * The GATT operations this app is able to perform.
  *
- * There is deliberately no characteristic write. The only value ever written to a device is the
- * standard Client Characteristic Configuration descriptor, which turns notifications on and off.
+ * Two kinds of values can be written to a device: the standard Client Characteristic Configuration
+ * descriptor, which turns notifications on and off, and messages on the [WatchChannel]. There is
+ * deliberately no way to name another characteristic to write to.
  */
 internal interface GattLink {
   val services: List<BluetoothGattService>
@@ -38,6 +39,11 @@ internal interface GattLink {
   ): Boolean
 
   fun writeNotificationConfig(cccd: BluetoothGattDescriptor, mode: NotificationMode): Boolean
+
+  fun requestMtu(mtu: Int): Boolean
+
+  /** Writes one packet to [WatchChannel.command]. */
+  fun writeCommand(packet: ByteArray): Boolean
 
   fun disconnect()
 
@@ -63,6 +69,10 @@ internal interface GattLinkListener {
   fun onNotification(characteristic: BluetoothGattCharacteristic, value: ByteArray)
 
   fun onNotificationConfigWritten(cccd: BluetoothGattDescriptor, status: Int)
+
+  fun onMtuChanged(mtu: Int, status: Int)
+
+  fun onCommandWritten(status: Int)
 }
 
 internal fun interface GattConnector {
@@ -166,6 +176,10 @@ internal class AndroidGattConnector(
     override fun writeNotificationConfig(cccd: BluetoothGattDescriptor, mode: NotificationMode) =
         link?.writeNotificationConfig(cccd, mode) ?: false
 
+    override fun requestMtu(mtu: Int) = link?.requestMtu(mtu) ?: false
+
+    override fun writeCommand(packet: ByteArray) = link?.writeCommand(packet) ?: false
+
     override fun disconnect() {
       link?.disconnect()
     }
@@ -208,6 +222,18 @@ private class AndroidGattLink(private val gatt: BluetoothGatt) : GattLink {
     }
     @Suppress("DEPRECATION")
     return cccd.setValue(value) && gatt.writeDescriptor(cccd)
+  }
+
+  override fun requestMtu(mtu: Int) = gatt.requestMtu(mtu)
+
+  override fun writeCommand(packet: ByteArray): Boolean {
+    val command = WatchChannel.find(gatt.services)?.command ?: return false
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+      return gatt.writeCharacteristic(command, packet, command.writeType) ==
+          BluetoothStatusCodes.SUCCESS
+    }
+    @Suppress("DEPRECATION")
+    return command.setValue(packet) && gatt.writeCharacteristic(command)
   }
 
   override fun disconnect() = gatt.disconnect()
@@ -258,4 +284,13 @@ private class CallbackAdapter(private val listener: GattLinkListener) : Bluetoot
       descriptor: BluetoothGattDescriptor,
       status: Int,
   ) = listener.onNotificationConfigWritten(descriptor, status)
+
+  override fun onMtuChanged(gatt: BluetoothGatt, mtu: Int, status: Int) =
+      listener.onMtuChanged(mtu, status)
+
+  override fun onCharacteristicWrite(
+      gatt: BluetoothGatt,
+      characteristic: BluetoothGattCharacteristic,
+      status: Int,
+  ) = listener.onCommandWritten(status)
 }

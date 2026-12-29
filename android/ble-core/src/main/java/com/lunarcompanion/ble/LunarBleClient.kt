@@ -41,6 +41,13 @@ class LunarBleClient(context: Context, private val events: BleEventListener) {
 
             override fun onNotification(characteristicId: String, value: ByteArray) =
                 events.onNotification(characteristicId, value, System.currentTimeMillis())
+
+            override fun onWatchData(packet: ByteArray) = events.onWatchData(packet)
+
+            override fun onWatchChannelClosed() = events.onWatchChannelClosed()
+
+            override fun onWrite(characteristicId: String, value: ByteArray) =
+                events.onWrite(characteristicId, value)
           },
       )
 
@@ -130,6 +137,18 @@ class LunarBleClient(context: Context, private val events: BleEventListener) {
 
   fun unsubscribe(characteristicId: String, done: (Result<Unit>) -> Unit) =
       start(done) { connection.unsubscribe(characteristicId, done) }
+
+  /** Starts listening to the watch's data channel and agrees on a packet size. */
+  fun openChannel(done: (Result<Unit>) -> Unit) = start(done) { connection.openChannel(done) }
+
+  /** Sends one message on the watch's data channel. */
+  fun send(message: ByteArray, done: (Result<Unit>) -> Unit) =
+      start(done) { connection.send(message, done) }
+
+  /** Runs [task] on the BLE thread. Returns false if the client is closed. */
+  fun schedule(task: Runnable, delayMs: Long = 0) = handler.postDelayed(task, delayMs)
+
+  fun cancel(task: Runnable) = handler.removeCallbacks(task)
 
   /** Drops the connection and stops all work. The client cannot be used afterwards. */
   fun close() {

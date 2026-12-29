@@ -21,13 +21,18 @@ import com.lunarcompanion.protocol.toHex
 /** Translates between JavaScript and [LunarBleClient]. Holds no Bluetooth logic. */
 class LunarBleModule(
     context: ReactApplicationContext,
+    private val core: LunarCore,
     private val recorder: ObservationRecorder,
 ) :
     NativeLunarBleSpec(context), BleEventListener {
-  private val client = LunarBleClient(context, RecordingListener(this, recorder))
+  private val client = core.client
+
+  init {
+    core.bleEvents = this
+  }
 
   override fun invalidate() {
-    client.close()
+    core.close()
     super.invalidate()
   }
 

@@ -32,6 +32,11 @@ internal class RecordingListener(
     recorder.onNotification(characteristicId, value)
     target.onNotification(characteristicId, value, receivedAtMs)
   }
+
+  override fun onWrite(characteristicId: String, value: ByteArray) {
+    recorder.onWrite(characteristicId, value)
+    target.onWrite(characteristicId, value)
+  }
 }
 
 internal fun describe(services: List<ServiceInfo>): String =

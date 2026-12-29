@@ -78,8 +78,8 @@ private fun BleException.toMap(): WritableMap = map {
   putString("message", message)
 }
 
-private fun List<Any>.toStrings(): WritableArray =
+internal fun List<Any>.toStrings(): WritableArray =
     Arguments.createArray().also { array -> forEach { array.pushString(it.toString()) } }
 
-private inline fun map(fill: WritableMap.() -> Unit): WritableMap =
+internal inline fun map(fill: WritableMap.() -> Unit): WritableMap =
     Arguments.createMap().apply(fill)
