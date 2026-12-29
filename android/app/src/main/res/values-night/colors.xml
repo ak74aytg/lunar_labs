@@ -1,0 +1,4 @@
+<resources>
+    <!-- The same as background in src/ui/theme.ts, so that opening the app does not flash. -->
+    <color name="background">#0e1220</color>
+</resources>

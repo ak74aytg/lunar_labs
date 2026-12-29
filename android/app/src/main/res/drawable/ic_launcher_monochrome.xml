@@ -1,0 +1,20 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- The same as the foreground, for themed icons. Android picks the color. -->
+    <path
+        android:pathData="M42.41,27.96 A28.5,28.5 0 0 1 82.5,54"
+        android:strokeColor="#ffffff"
+        android:strokeLineCap="round"
+        android:strokeWidth="4.8" />
+    <path
+        android:pathData="M71.15,63.9 L75.04,66.15 M63.9,71.15 L68.25,78.68 M54,73.8 L54,79.8 M44.1,71.15 L39.75,78.68 M36.85,63.9 L31.22,67.15 M34.2,54 L25.5,54 M36.85,44.1 L33.39,42.1"
+        android:strokeColor="#ffffff"
+        android:strokeLineCap="round"
+        android:strokeWidth="4.8" />
+    <path
+        android:fillColor="#ffffff"
+        android:pathData="M67.41,56.1 A12.8,12.8 0 1 1 51.9,40.59 A11,11 0 0 0 67.41,56.1 Z" />
+</vector>
