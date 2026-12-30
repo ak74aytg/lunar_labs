@@ -2,7 +2,11 @@ import React from 'react';
 import { Alert, BackHandler, PermissionsAndroid } from 'react-native';
 import ReactTestRenderer, { act } from 'react-test-renderer';
 import App from '../App';
-import type { AdapterStatus, GattService } from '../src/ble/types';
+import type {
+  AdapterStatus,
+  ConnectedDevice,
+  GattService,
+} from '../src/ble/types';
 import { DeviceScreen } from '../src/screens/DeviceScreen';
 import { knownStepGoal } from '../src/watch/stepGoal';
 import type { Alarm, Timeline, WatchState } from '../src/watch/types';
@@ -24,6 +28,8 @@ const mockNative = {
   startScan: jest.fn(async () => {}),
   stopScan: jest.fn(async () => {}),
   connect: jest.fn(async () => {}),
+  getConnectedDevices: jest.fn(async (): Promise<ConnectedDevice[]> => []),
+  forgetConnections: jest.fn(async () => {}),
   disconnect: jest.fn(async () => {}),
   readCharacteristic: jest.fn(),
   subscribe: jest.fn(async () => {}),
@@ -316,6 +322,51 @@ test('lists discovered devices and connects to the chosen one', async () => {
 
   await press('Connect to Watch');
   expect(mockNative.connect).toHaveBeenCalledWith('AA');
+});
+
+test('connects to a watch used before without a scan', async () => {
+  const sigma = {
+    address: 'BB',
+    name: 'Wave Sigma 3',
+    connections: 3,
+    lastConnectedMs: 0,
+  };
+  mockNative.getConnectedDevices.mockResolvedValueOnce([
+    { ...sigma, address: 'AA', name: 'Lunar', connections: 9 },
+    sigma,
+  ]);
+  await render(usable);
+  expect(text()).toContain('Most connected');
+  expect(text().indexOf('Lunar')).toBeLessThan(text().indexOf('Wave Sigma 3'));
+
+  await choose('button', 'Wave Sigma 3');
+  expect(mockNative.startScan).not.toHaveBeenCalled();
+  expect(mockNative.connect).toHaveBeenCalledWith('BB');
+
+  await choose('button', 'Remove Lunar');
+  expect(mockNative.forgetConnections).not.toHaveBeenCalled();
+  mockNative.getConnectedDevices.mockResolvedValueOnce([sigma]);
+  await agree();
+  expect(mockNative.forgetConnections).toHaveBeenCalledWith('AA');
+  expect(text()).not.toContain('Lunar');
+});
+
+test('says so when a device lacks the functions of a watch', async () => {
+  await renderConnected();
+  expect(text()).toContain('Watch functions not available');
+});
+
+test('does not show the goal of another watch', async () => {
+  await renderWatch(ready);
+  await act(async () => knownStepGoal.set(8000));
+  await emit('connection', {
+    phase: 'DISCONNECTED',
+    address: 'AA',
+    attempt: 0,
+  });
+  expect(knownStepGoal.get()).toBe(8000);
+  await emit('connection', { phase: 'CONNECTING', address: 'BB', attempt: 0 });
+  expect(knownStepGoal.get()).toBeNull();
 });
 
 test('reads only on request and shows the raw value', async () => {

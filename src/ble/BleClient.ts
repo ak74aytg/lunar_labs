@@ -2,6 +2,7 @@ import type { EventSubscription } from 'react-native';
 import NativeLunarBle from './NativeLunarBle';
 import type {
   AdapterStatus,
+  ConnectedDevice,
   CharacteristicNotification,
   ConnectionState,
   DiscoveredDevice,
@@ -18,7 +19,14 @@ export const BleClient = {
   requestEnableBluetooth: () => NativeLunarBle.requestEnableBluetooth(),
   startScan: () => NativeLunarBle.startScan(),
   stopScan: () => NativeLunarBle.stopScan(),
+  /** Takes a device from the latest scan, or one of [connectedDevices]. */
   connect: (address: string) => NativeLunarBle.connect(address),
+  /** Devices used before, starting with the one connected most often. */
+  connectedDevices: (): Promise<ConnectedDevice[]> =>
+    NativeLunarBle.getConnectedDevices(),
+  /** Takes a device off that list. Its pairing and measurements are kept. */
+  forgetConnections: (address: string) =>
+    NativeLunarBle.forgetConnections(address),
   disconnect: () => NativeLunarBle.disconnect(),
   connectionState: () =>
     NativeLunarBle.getConnectionState() as Promise<ConnectionState>,

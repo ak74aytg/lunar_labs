@@ -17,6 +17,15 @@ export type DiscoveredDevice = {
   lastSeenMs: number;
 };
 
+/** A device this app was connected to before. */
+export type ConnectedDevice = {
+  address: string;
+  name?: string | null;
+  connections: number;
+  /** Missing for a watch paired before the app started to count. */
+  lastConnectedMs?: number | null;
+};
+
 export type ScanState = {
   scanning: boolean;
   stopReason?:

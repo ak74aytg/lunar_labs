@@ -7,9 +7,18 @@ import android.database.sqlite.SQLiteOpenHelper
 import java.time.LocalDate
 import java.time.LocalDateTime
 
-/** SQLite storage of pairings and measurements. Safe to use from any thread. */
+/** A device this app was connected to before. */
+data class ConnectedDevice(
+    val address: String,
+    val name: String?,
+    val connections: Int,
+    /** Null for a watch paired before the app started to count. */
+    val lastConnectedMs: Long?,
+)
+
+/** SQLite storage of pairings, measurements and earlier connections. Safe to use from any thread. */
 class WatchDatabase internal constructor(context: Context, name: String?) :
-    SQLiteOpenHelper(context, name, null, 1), WatchStore {
+    SQLiteOpenHelper(context, name, null, 2), WatchStore {
 
   constructor(context: Context) : this(context.applicationContext, "watch.db")
 
@@ -33,9 +42,78 @@ class WatchDatabase internal constructor(context: Context, name: String?) :
         )
         """
     )
+    createConnections(db)
   }
 
-  override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+  override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+    if (oldVersion < 2) {
+      createConnections(db)
+      // Watches that are already paired should not have to be searched for again either.
+      db.rawQuery("SELECT address, info FROM pairings", null).use {
+        while (it.moveToNext()) {
+          val row = ContentValues()
+          row.put("address", it.getString(0))
+          row.put("name", DeviceInfo.decode(it.getBlob(1)).name.ifBlank { null })
+          row.put("connections", 1)
+          db.insertOrThrow("connections", null, row)
+        }
+      }
+    }
+  }
+
+  private fun createConnections(db: SQLiteDatabase) =
+      db.execSQL(
+          """
+          CREATE TABLE connections (
+            address TEXT PRIMARY KEY NOT NULL,
+            name TEXT,
+            connections INTEGER NOT NULL,
+            last_ms INTEGER
+          )
+          """
+      )
+
+  /** Counts one more connection the user made to a device. */
+  fun countConnection(address: String, name: String?, atMs: Long) {
+    val before = connectedDevice(address)
+    val row = ContentValues()
+    row.put("address", address)
+    row.put("name", name ?: before?.name)
+    row.put("connections", (before?.connections ?: 0) + 1)
+    row.put("last_ms", atMs)
+    writableDatabase.replaceOrThrow("connections", null, row)
+  }
+
+  /** The devices this app was connected to, starting with the one connected most often. */
+  fun connectedDevices(): List<ConnectedDevice> =
+      readableDatabase
+          .rawQuery(
+              "SELECT address, name, connections, last_ms FROM connections " +
+                  "ORDER BY connections DESC, last_ms DESC",
+              null,
+          )
+          .use {
+            buildList {
+              while (it.moveToNext()) {
+                add(
+                    ConnectedDevice(
+                        address = it.getString(0),
+                        name = it.getString(1),
+                        connections = it.getInt(2),
+                        lastConnectedMs = if (it.isNull(3)) null else it.getLong(3),
+                    )
+                )
+              }
+            }
+          }
+
+  fun connectedDevice(address: String): ConnectedDevice? =
+      connectedDevices().firstOrNull { it.address == address }
+
+  /** Takes a device off the list. Its pairing and measurements are kept. */
+  fun forgetConnections(address: String) {
+    writableDatabase.delete("connections", "address = ?", arrayOf(address))
+  }
 
   override fun pairing(address: String): ByteArray? =
       readableDatabase

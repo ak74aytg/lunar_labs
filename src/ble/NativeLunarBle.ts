@@ -29,6 +29,13 @@ type DevicesEvent = {
   devices: Device[];
 };
 
+type ConnectedDevice = {
+  address: string;
+  name?: string | null;
+  connections: CodegenTypes.Int32;
+  lastConnectedMs?: CodegenTypes.Double | null;
+};
+
 type ScanState = {
   scanning: boolean;
   stopReason?: string | null;
@@ -80,6 +87,8 @@ export interface Spec extends TurboModule {
   startScan(): Promise<void>;
   stopScan(): Promise<void>;
   connect(address: string): Promise<void>;
+  getConnectedDevices(): Promise<ConnectedDevice[]>;
+  forgetConnections(address: string): Promise<void>;
   disconnect(): Promise<void>;
   getConnectionState(): Promise<ConnectionState>;
   getServices(): Promise<Service[]>;

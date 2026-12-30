@@ -41,6 +41,9 @@ data class DiscoveredDevice(
     val lastSeenMs: Long,
 )
 
+/** A device this app was connected to before. */
+data class KnownDevice(val address: String, val name: String?)
+
 enum class ScanStopReason {
   USER,
   TIMEOUT,

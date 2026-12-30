@@ -11,6 +11,7 @@ import com.lunarcompanion.ble.DiscoveredDevice
 import com.lunarcompanion.ble.ScanState
 import com.lunarcompanion.ble.ServiceInfo
 import com.lunarcompanion.ble.SubscriptionChange
+import com.lunarcompanion.protocol.watch.ConnectedDevice
 
 // Field names must match src/ble/NativeLunarBle.ts.
 
@@ -28,6 +29,14 @@ internal fun DiscoveredDevice.toMap(): WritableMap = map {
   putArray("serviceUuids", serviceUuids.toStrings())
   putBoolean("connectable", connectable)
   putDouble("lastSeenMs", lastSeenMs.toDouble())
+}
+
+internal fun ConnectedDevice.toMap(): WritableMap = map {
+  putString("address", address)
+  putString("name", name)
+  putInt("connections", connections)
+  lastConnectedMs?.let { putDouble("lastConnectedMs", it.toDouble()) }
+      ?: putNull("lastConnectedMs")
 }
 
 internal fun ScanState.toMap(): WritableMap = map {

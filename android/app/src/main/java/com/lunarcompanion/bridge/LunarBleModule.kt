@@ -64,7 +64,13 @@ class LunarBleModule(
   override fun stopScan(promise: Promise) = client.stopScan(promise.unit())
 
   override fun connect(address: String, promise: Promise) =
-      client.connect(address, promise.unit())
+      core.connect(address, promise.unit())
+
+  override fun getConnectedDevices(promise: Promise) =
+      core.connectedDevices(promise.settle { devices -> devices.toArray { it.toMap() } })
+
+  override fun forgetConnections(address: String, promise: Promise) =
+      core.forgetConnections(address, promise.unit())
 
   override fun disconnect(promise: Promise) = client.disconnect(promise.unit())
 

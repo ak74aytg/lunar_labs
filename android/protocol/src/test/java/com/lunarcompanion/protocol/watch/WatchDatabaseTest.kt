@@ -43,6 +43,42 @@ class WatchDatabaseTest {
   }
 
   @Test
+  fun `lists the devices connected most often first`() {
+    database.countConnection("AA", "One", 10)
+    database.countConnection("BB", "Two", 20)
+    database.countConnection("CC", "Three", 30)
+    database.countConnection("AA", null, 40)
+    assertEquals(
+        listOf(
+            ConnectedDevice("AA", "One", 2, 40),
+            ConnectedDevice("CC", "Three", 1, 30),
+            ConnectedDevice("BB", "Two", 1, 20),
+        ),
+        database.connectedDevices(),
+    )
+    database.forgetConnections("AA")
+    assertNull(database.connectedDevice("AA"))
+  }
+
+  @Test
+  fun `an update keeps what is stored and lists paired watches`() {
+    database.savePairing("AA", deviceInfo())
+    database.save("AA", listOf(heartRateAt(9, 60)))
+    // Back to the first version of the database.
+    database.writableDatabase.execSQL("DROP TABLE connections")
+    database.writableDatabase.version = 1
+    database.close()
+
+    database = WatchDatabase(context)
+    assertEquals(
+        listOf(ConnectedDevice("AA", "LDISCOVERY", 1, null)),
+        database.connectedDevices(),
+    )
+    assertArrayEquals(deviceInfo(), database.pairing("AA"))
+    assertEquals(60, database.day("AA", day).heartRate?.latest)
+  }
+
+  @Test
   fun `stores a record once and keeps it after a restart`() {
     val first = listOf(heartRateAt(9, 60), heartRateAt(10, 70))
     assertEquals(2, database.save("AA", first))

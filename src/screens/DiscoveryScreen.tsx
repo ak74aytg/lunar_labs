@@ -2,8 +2,10 @@ import { useRef, useState } from 'react';
 import { FlatList, StyleSheet, View } from 'react-native';
 import { BleClient, errorMessage } from '../ble/BleClient';
 import { filterDevices } from '../ble/deviceFilter';
+import { askToShowConnection } from '../ble/permissions';
 import type { DiscoveredDevice } from '../ble/types';
 import { shortUuid, standardName } from '../ble/uuids';
+import { MostConnected } from '../components/MostConnected';
 import { screenContent } from '../components/Screen';
 import { Setup } from '../components/Setup';
 import { SignalMap } from '../components/SignalMap';
@@ -44,10 +46,11 @@ export function DiscoveryScreen({
   const visible = filterDevices(scan.devices, { query, namedOnly, nearbyOnly });
   const error = scan.error ?? connectError;
 
-  const connect = async (device: DiscoveredDevice) => {
+  const connect = async (address: string) => {
     setConnectError(null);
     try {
-      await BleClient.connect(device.address);
+      await askToShowConnection();
+      await BleClient.connect(address);
     } catch (e) {
       setConnectError(errorMessage(e));
     }
@@ -71,6 +74,7 @@ export function DiscoveryScreen({
       {status && !usable && <Setup status={status} onChanged={refresh} />}
       {usable && (
         <>
+          <MostConnected onConnect={connect} />
           <Card>
             <SignalMap
               devices={visible}
@@ -150,7 +154,7 @@ export function DiscoveryScreen({
         <DeviceCard
           device={item}
           chosen={item.address === chosen}
-          onConnect={() => connect(item)}
+          onConnect={() => connect(item.address)}
         />
       )}
     />

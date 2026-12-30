@@ -21,7 +21,9 @@ internal class ConnectionManager(
     private val handler: Handler,
     private val listener: Listener,
     private val firstConnectPolicy: RetryPolicy = RetryPolicy(maxAttempts = 2),
-    private val reconnectPolicy: RetryPolicy = RetryPolicy(maxAttempts = 8),
+    private val reconnectPolicy: RetryPolicy =
+        // A watch comes back whenever its owner does, so only the user ends this.
+        RetryPolicy(maxAttempts = Int.MAX_VALUE, maxDelayMs = 60_000),
 ) {
   interface Listener {
     fun onConnectionState(state: ConnectionState)
@@ -325,11 +327,14 @@ internal class ConnectionManager(
 
     fun open() {
       handler.postDelayed(connectTimeout, CONNECT_TIMEOUT_MS)
-      val opened = target.connector.open(this)
+      // The first reconnection is a direct one, which is faster if the watch is still near.
+      val patient = target.wasReady && target.attempt > 1
+      val opened = target.connector.open(this, patient)
       if (opened == null) {
         lose(BleException(BleErrorCode.CONNECTION_FAILED, "Android refused the connection"))
       } else {
         link = opened
+        if (opened.waitsForDevice) handler.removeCallbacks(connectTimeout)
       }
     }
 

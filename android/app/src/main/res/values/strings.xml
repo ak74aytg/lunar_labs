@@ -1,3 +1,9 @@
 <resources>
     <string name="app_name">Lunar Companion</string>
+    <string name="connection_channel">Connection to the watch</string>
+    <string name="connection_unnamed">your watch</string>
+    <string name="connection_ready">Connected to %1$s</string>
+    <string name="connection_connecting">Connecting to %1$s</string>
+    <string name="connection_reconnecting">Reconnecting to %1$s</string>
+    <string name="connection_bluetooth_off">Bluetooth is off. Waiting to reconnect to %1$s</string>
 </resources>
