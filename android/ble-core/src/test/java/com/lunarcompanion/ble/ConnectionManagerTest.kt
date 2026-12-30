@@ -74,7 +74,11 @@ class ConnectionManagerTest {
     get() = states.map { it.phase }
 
   private fun connect(watch: Boolean = false) =
-      manager.connect({ FakeLink(it, watch).also(links::add) }, "AA:BB", "Watch")
+      manager.connect(
+          { listener, patient -> FakeLink(listener, watch, patient).also(links::add) },
+          "AA:BB",
+          "Watch",
+      )
 
   private fun becomeReady() {
     link.listener.onLinkState(0, true)
@@ -196,16 +200,48 @@ class ConnectionManagerTest {
   }
 
   @Test
-  fun `gives up on a link that keeps dropping`() {
+  fun `slows down on a link that keeps dropping, but does not give up`() {
     connect()
     repeat(20) {
-      if (manager.state.phase == DISCONNECTED) return@repeat
       becomeReady()
       link.listener.onLinkState(19, false)
-      advance(30_000)
+      advance(manager.state.retryInMs!!)
     }
+    assertEquals(21, links.size)
+    becomeReady()
+    link.listener.onLinkState(19, false)
+    assertEquals(RECONNECTING, manager.state.phase)
+    assertEquals(60_000L, manager.state.retryInMs)
+  }
+
+  @Test
+  fun `waits for a watch that went out of reach`() {
+    connect()
+    becomeReady()
+    advance(ConnectionManager.STABLE_AFTER_MS)
+    link.listener.onLinkState(8, false)
+    advance(1_000)
+    assertFalse(link.waitsForDevice)
+    advance(ConnectionManager.CONNECT_TIMEOUT_MS + 2_000)
+    assertEquals(3, links.size)
+    assertTrue(link.waitsForDevice)
+
+    advance(8 * 60 * 60 * 1_000L)
+    assertEquals(3, links.size)
+    assertEquals(RECONNECTING, manager.state.phase)
+    becomeReady()
+    assertEquals(READY, manager.state.phase)
+  }
+
+  @Test
+  fun `the user can stop waiting for a watch`() {
+    connect()
+    becomeReady()
+    link.listener.onLinkState(8, false)
+    advance(1_000 + ConnectionManager.CONNECT_TIMEOUT_MS + 2_000)
+    manager.disconnect()
     assertEquals(DISCONNECTED, manager.state.phase)
-    assertEquals(9, links.size)
+    assertTrue(link.closed)
   }
 
   @Test
@@ -474,7 +510,11 @@ class ConnectionManagerTest {
   }
 }
 
-private class FakeLink(val listener: GattLinkListener, watch: Boolean) : GattLink {
+private class FakeLink(
+    val listener: GattLinkListener,
+    watch: Boolean,
+    override val waitsForDevice: Boolean,
+) : GattLink {
   val readable = characteristic(1, BluetoothGattCharacteristic.PROPERTY_READ)
   val notifying = characteristic(2, BluetoothGattCharacteristic.PROPERTY_NOTIFY)
   val writeOnly = characteristic(3, BluetoothGattCharacteristic.PROPERTY_WRITE)

@@ -1,6 +1,8 @@
 package com.lunarcompanion.ble
 
+import android.annotation.SuppressLint
 import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -95,31 +97,35 @@ class LunarBleClient(context: Context, private val events: BleEventListener) {
   fun startScan(done: (Result<Unit>) -> Unit) =
       run(done) {
         requireUsable()
-        if (locationServicesBlocking()) {
-          throw BleException(
-              BleErrorCode.LOCATION_OFF,
-              "This Android version finds Bluetooth devices only while location is turned on",
-          )
-        }
+        requireLocation()
         scanner!!.start()
       }
 
   fun stopScan(done: (Result<Unit>) -> Unit) = run(done) { scanner?.stop(ScanStopReason.USER) }
 
-  /** Connects to a device found by the latest scan. */
-  fun connect(address: String, done: (Result<Unit>) -> Unit) =
+  /**
+   * Connects to a device found by the latest scan, or to a [known] one from an earlier time, which
+   * is then looked for first.
+   */
+  @SuppressLint("MissingPermission")
+  fun connect(address: String, known: KnownDevice?, done: (Result<Unit>) -> Unit) =
       run(done) {
         requireUsable()
-        val (device, info) =
-            scanner!!.find(address)
-                ?: throw BleException(
-                    BleErrorCode.UNKNOWN_DEVICE,
-                    "Scan for the device again before connecting",
-                )
+        val found = scanner!!.find(address)
+        if (found == null && known == null) {
+          throw BleException(
+              BleErrorCode.UNKNOWN_DEVICE,
+              "Scan for the device again before connecting",
+          )
+        }
+        val device = found?.first ?: adapter!!.getRemoteDevice(address)
+        // Android remembers the address type of bonded devices.
+        val mustRediscover = found == null && device.bondState != BluetoothDevice.BOND_BONDED
+        if (mustRediscover) requireLocation()
         // Scanning at the same time makes connecting unreliable.
         scanner.stop(ScanStopReason.CONNECTING)
-        val connector = AndroidGattConnector(context, adapter!!, device, handler)
-        connection.connect(connector, address, info.name)
+        val connector = AndroidGattConnector(context, adapter!!, device, handler, mustRediscover)
+        connection.connect(connector, address, found?.second?.name ?: known?.name)
         this.connector = connector
       }
 
@@ -173,6 +179,15 @@ class LunarBleClient(context: Context, private val events: BleEventListener) {
     }
     if (!adapter.isEnabled) {
       throw BleException(BleErrorCode.BLUETOOTH_OFF, "Bluetooth is turned off")
+    }
+  }
+
+  private fun requireLocation() {
+    if (locationServicesBlocking()) {
+      throw BleException(
+          BleErrorCode.LOCATION_OFF,
+          "This Android version finds Bluetooth devices only while location is turned on",
+      )
     }
   }
 

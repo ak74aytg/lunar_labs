@@ -1,4 +1,4 @@
-import { PermissionsAndroid, type Permission } from 'react-native';
+import { PermissionsAndroid, Platform, type Permission } from 'react-native';
 import { BleClient } from './BleClient';
 
 export type PermissionOutcome = 'granted' | 'denied' | 'blocked';
@@ -15,4 +15,16 @@ export async function requestBlePermissions(): Promise<PermissionOutcome> {
   return outcomes.includes(PermissionsAndroid.RESULTS.NEVER_ASK_AGAIN)
     ? 'blocked'
     : 'denied';
+}
+
+/**
+ * Lets the app show that it keeps the watch connected. The connection works without it, so the
+ * answer does not matter. Android stops asking after two refusals.
+ */
+export async function askToShowConnection(): Promise<void> {
+  if (Platform.OS === 'android' && Platform.Version >= 33) {
+    await PermissionsAndroid.request(
+      PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS,
+    ).catch(() => {});
+  }
 }

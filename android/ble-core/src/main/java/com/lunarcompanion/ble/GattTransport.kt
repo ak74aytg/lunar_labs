@@ -26,6 +26,10 @@ import android.os.Handler
  * deliberately no way to name another characteristic to write to.
  */
 internal interface GattLink {
+  /** Android itself waits for the device, for as long as it takes. */
+  val waitsForDevice: Boolean
+    get() = false
+
   val services: List<BluetoothGattService>
 
   fun discoverServices(): Boolean
@@ -76,8 +80,11 @@ internal interface GattLinkListener {
 }
 
 internal fun interface GattConnector {
-  /** Opens a link, or returns null when Android refuses to try. */
-  fun open(listener: GattLinkListener): GattLink?
+  /**
+   * Opens a link, or returns null when Android refuses to try. With [patient], Android may wait
+   * until the device is near, which also works while the phone sleeps and timers do not run.
+   */
+  fun open(listener: GattLinkListener, patient: Boolean): GattLink?
 }
 
 @SuppressLint("MissingPermission")
@@ -86,31 +93,31 @@ internal class AndroidGattConnector(
     private val adapter: BluetoothAdapter,
     private var device: BluetoothDevice,
     private val handler: Handler,
+    /**
+     * Set when Bluetooth restarts. Android then forgets whether the address is public or random and
+     * assumes public, so connecting to a random address would never succeed. Seeing the device in a
+     * scan again teaches Android the right type. The same goes for a device that was not seen since
+     * the app started.
+     */
+    var mustRediscover: Boolean,
 ) : GattConnector {
-  /**
-   * Set when Bluetooth restarts. Android then forgets whether the address is public or random and
-   * assumes public, so connecting to a random address would never succeed. Seeing the device in a
-   * scan again teaches Android the right type.
-   */
-  var mustRediscover = false
-
-  override fun open(listener: GattLinkListener): GattLink? {
-    if (!mustRediscover) return connect(listener)
+  override fun open(listener: GattLinkListener, patient: Boolean): GattLink? {
+    if (!mustRediscover) return connect(listener, patient)
     val scanner = adapter.bluetoothLeScanner ?: return null
     return RediscoveringLink(scanner, listener).also { it.start() }
   }
 
-  private fun connect(listener: GattLinkListener): GattLink? =
+  private fun connect(listener: GattLinkListener, patient: Boolean): GattLink? =
       device
           .connectGatt(
               context,
-              /* autoConnect= */ false,
+              /* autoConnect= */ patient,
               CallbackAdapter(listener),
               BluetoothDevice.TRANSPORT_LE,
               BluetoothDevice.PHY_LE_1M_MASK,
               handler,
           )
-          ?.let(::AndroidGattLink)
+          ?.let { AndroidGattLink(it, waitsForDevice = patient) }
 
   /** Scans for the device, then connects. The caller's connection timeout covers both steps. */
   private inner class RediscoveringLink(
@@ -144,7 +151,7 @@ internal class AndroidGattConnector(
       stopScan()
       device = found
       mustRediscover = false
-      link = connect(listener)
+      link = connect(listener, patient = false)
       if (link == null) fail()
     }
 
@@ -192,7 +199,10 @@ internal class AndroidGattConnector(
 }
 
 @SuppressLint("MissingPermission")
-private class AndroidGattLink(private val gatt: BluetoothGatt) : GattLink {
+private class AndroidGattLink(
+    private val gatt: BluetoothGatt,
+    override val waitsForDevice: Boolean,
+) : GattLink {
   override val services: List<BluetoothGattService>
     get() = gatt.services
 

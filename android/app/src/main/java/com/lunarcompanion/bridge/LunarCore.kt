@@ -6,10 +6,12 @@ import com.lunarcompanion.ble.BleEventListener
 import com.lunarcompanion.ble.ConnectionPhase
 import com.lunarcompanion.ble.ConnectionState
 import com.lunarcompanion.ble.DiscoveredDevice
+import com.lunarcompanion.ble.KnownDevice
 import com.lunarcompanion.ble.LunarBleClient
 import com.lunarcompanion.ble.ScanState
 import com.lunarcompanion.ble.SubscriptionChange
 import com.lunarcompanion.protocol.ObservationRecorder
+import com.lunarcompanion.protocol.watch.ConnectedDevice
 import com.lunarcompanion.protocol.watch.DaySummary
 import com.lunarcompanion.protocol.watch.DayTimeline
 import com.lunarcompanion.protocol.watch.WatchDatabase
@@ -36,6 +38,10 @@ internal constructor(
 
   /** Called on the BLE thread with the state of the watch, and whether this phone is ringing. */
   @Volatile internal var onWatchState: ((state: WatchState, ringing: Boolean) -> Unit)? = null
+
+  private val keepAlive = KeepAlive(context)
+  /** The current connection is in the list of earlier ones. Reconnections do not count again. */
+  private var counted = false
 
   private val ringer = Ringer(context)
   private var ringing = false
@@ -81,6 +87,22 @@ internal constructor(
     }
   }
 
+  /** Connects to a device found by the latest scan, or used before. */
+  internal fun connect(address: String, done: (Result<Unit>) -> Unit) =
+      watch(done) {
+        val known = database.connectedDevice(address)?.let { KnownDevice(it.address, it.name) }
+        client.connect(address, known, done)
+      }
+
+  internal fun connectedDevices(done: (Result<List<ConnectedDevice>>) -> Unit) =
+      watch(done) { done(Result.success(database.connectedDevices())) }
+
+  internal fun forgetConnections(address: String, done: (Result<Unit>) -> Unit) =
+      watch(done) {
+        database.forgetConnections(address)
+        done(Result.success(Unit))
+      }
+
   internal fun watchState(done: (Result<Pair<WatchState, Boolean>>) -> Unit) =
       watch(done) { done(Result.success(state to ringing)) }
 
@@ -111,6 +133,7 @@ internal constructor(
 
   internal fun close() {
     client.schedule(stopRinging)
+    client.schedule({ keepAlive.stop() })
     client.close()
   }
 
@@ -141,6 +164,8 @@ internal constructor(
     }
 
     override fun onConnectionState(state: ConnectionState) {
+      keepAlive.onConnectionState(state)
+      countConnection(state)
       // JavaScript shows the watch screen as long as the session knows a watch. This order keeps
       // it from showing another screen in between.
       if (state.hasWatchChannel) session.onConnected(state.address!!)
@@ -149,6 +174,18 @@ internal constructor(
         val over =
             state.phase == ConnectionPhase.DISCONNECTED || state.phase == ConnectionPhase.READY
         session.onDisconnected(reconnecting = !over)
+      }
+    }
+
+    private fun countConnection(state: ConnectionState) {
+      when (state.phase) {
+        ConnectionPhase.READY -> {
+          if (counted) return
+          counted = true
+          database.countConnection(state.address!!, state.name, System.currentTimeMillis())
+        }
+        ConnectionPhase.DISCONNECTED -> counted = false
+        else -> Unit
       }
     }
 

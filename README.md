@@ -1,7 +1,7 @@
 # Lunar Companion
 
-An independent Android companion app for the boAt Lunar Discovery smartwatch. It is not affiliated
-with or endorsed by boAt.
+An independent Android companion app for the boAt Lunar Discovery smartwatch. The boAt Wave Sigma 3 is
+[being tried](#other-watches). It is not affiliated with or endorsed by boAt.
 
 The goal is to replace the boAt Crest app for connectivity and the watch functions that can be
 supported. The app finds and connects your watch, and offers battery level, clock, measurements,
@@ -27,6 +27,17 @@ contacts, watch faces and firmware updates.
 
 What is known about the watch, and the order in which to confirm it, is in
 [docs/protocol.md](docs/protocol.md).
+
+## Other watches
+
+The app connects to any Bluetooth Low Energy device, and goes by what a device offers instead of its
+name. Every watch with the data channel in [docs/protocol.md](docs/protocol.md) gets the watch
+functions. Each watch has its own pairing and measurements on the phone.
+
+**boAt Wave Sigma 3:** not confirmed. It is not known which protocol it speaks. If the app shows *Pair*
+after connecting, it has the same data channel. If it says *Watch functions not available*, it needs
+code of its own: start a recording under *Observations*, connect, and share the file. Recordings can
+contain health data.
 
 ## Rules the code follows
 
@@ -112,9 +123,14 @@ npm run typecheck && npm run lint && npm test && npm run test:android
   and clear the watch*. Crest can no longer get those measurements then.
 - *Forget pairing* only affects this app. The watch is not told, and Crest does it the same way.
 - Reading a protected characteristic can make Android show a pairing request.
-- There is no background service yet, and Android freezes the app soon after you leave it. The
-  connection may survive, but the app answers the watch only once you open it again. If a
-  watch looks for the phone, the app rings only while it is open. The Lunar Discovery with firmware
-  0.0.8 does not seem to have that function.
+- While a device is connected, or the app tries to get it back, a notification shows that the app keeps
+  running. Without that, Android freezes the app soon after you leave it, and the watch reports the
+  phone as gone. The app keeps trying until you tap *Disconnect* or *Stop connecting*.
+- Some phones stop apps in the background regardless. If the connection still ends, open the app's
+  battery settings in Android and choose *Unrestricted*, and allow *Autostart* where the phone has it.
+- *Most connected* lists the watches used before, so that connecting needs no scan by hand. The app
+  looks for the chosen one by itself, so the watch has to be near and not connected elsewhere.
+- If a watch looks for the phone, the app rings also in the background. The Lunar Discovery with
+  firmware 0.0.8 does not seem to have that function.
 - Release builds are signed with the key named by `LUNAR_STORE_FILE`, `LUNAR_STORE_PASSWORD` and
   `LUNAR_KEY_ALIAS` in `~/.gradle/gradle.properties`. Without them a release build fails.

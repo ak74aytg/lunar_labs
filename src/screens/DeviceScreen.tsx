@@ -42,6 +42,18 @@ export function DeviceScreen({
     <Screen>
       <Header title={deviceName} onBack={onClose} />
       <ConnectionCard connection={connection} />
+      {ready && !onClose && (
+        <Card>
+          <Text variant="heading">Watch functions not available</Text>
+          <Text tone="muted">
+            {deviceName} is connected, but it does not offer the data channel
+            this app knows. So the app can show its services, but not its
+            battery, alarms or measurements. If it is a boAt watch, start a
+            recording under Observations, connect again and share the file. It
+            shows what the app would have to learn.
+          </Text>
+        </Card>
+      )}
       <Card>
         <ListRow
           icon="list"

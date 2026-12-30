@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   KeyboardAvoidingView,
   StatusBar,
@@ -29,6 +29,7 @@ import { TabBar } from './src/ui/TabBar';
 import { Text } from './src/ui/Text';
 import { space, useTheme } from './src/ui/theme';
 import { ToastProvider } from './src/ui/Toast';
+import { knownStepGoal } from './src/watch/stepGoal';
 import { Watch } from './src/watch/Watch';
 
 type Tab = 'today' | 'trends' | 'watch';
@@ -63,6 +64,17 @@ function Shell() {
   const [tab, setTab] = useState<Tab>('today');
   // A tab starts to work when it is first opened.
   const [visited, setVisited] = useState<Tab[]>(['today']);
+  const lastAddress = useRef<string | null>(null);
+  useEffect(() => {
+    const address = connection.address;
+    if (address && address !== lastAddress.current) {
+      // The goal of one watch says nothing about another one.
+      if (lastAddress.current) {
+        knownStepGoal.set(null);
+      }
+      lastAddress.current = address;
+    }
+  }, [connection.address]);
   const openLog = () => open('log');
 
   const openTab = (next: Tab) => {
