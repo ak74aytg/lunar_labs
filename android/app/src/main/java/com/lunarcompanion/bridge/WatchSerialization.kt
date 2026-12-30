@@ -13,6 +13,7 @@ import com.lunarcompanion.protocol.watch.Profile
 import com.lunarcompanion.protocol.watch.Schedule
 import com.lunarcompanion.protocol.watch.ScheduleSetting
 import com.lunarcompanion.protocol.watch.SyncResult
+import com.lunarcompanion.protocol.watch.WatchFaces
 import com.lunarcompanion.protocol.watch.WatchState
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -27,7 +28,8 @@ internal fun WatchState.toMap(ringing: Boolean): WritableMap = map {
   putBoolean("paired", paired)
   putIntOrNull("battery", battery)
   putString("firmware", firmware)
-  putBoolean("canBeFound", info != null && info.canBeFound)
+  putBoolean("canBeFound", canBeFound)
+  putBoolean("hasRecordsAndSettings", hasRecordsAndSettings)
   putArray(
       "schedules",
       ScheduleSetting.entries.filter { info != null && it.isOffered(info) }.toStrings(),
@@ -35,6 +37,11 @@ internal fun WatchState.toMap(ringing: Boolean): WritableMap = map {
   putString("syncing", syncing?.name)
   putBoolean("ringing", ringing)
   putString("error", error)
+}
+
+internal fun WatchFaces.toMap(): WritableMap = map {
+  putInt("current", current)
+  putArray("ids", ids?.let { Arguments.createArray().also { all -> it.forEach(all::pushInt) } })
 }
 
 internal fun SyncResult.toMap(): WritableMap = map {

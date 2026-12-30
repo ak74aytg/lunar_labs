@@ -9,7 +9,7 @@ import type {
 } from '../src/ble/types';
 import { DeviceScreen } from '../src/screens/DeviceScreen';
 import { knownStepGoal } from '../src/watch/stepGoal';
-import type { Alarm, Timeline, WatchState } from '../src/watch/types';
+import type { Alarm, Faces, Timeline, WatchState } from '../src/watch/types';
 
 type Listener = (event: unknown) => void;
 const mockListeners: Record<string, Set<Listener>> = {};
@@ -74,6 +74,7 @@ const mockNoWatch: WatchState = {
   phase: 'OFFLINE',
   paired: false,
   canBeFound: false,
+  hasRecordsAndSettings: false,
   schedules: [],
   ringing: false,
 };
@@ -83,6 +84,10 @@ const mockCommands = {
   forget: jest.fn(async () => {}),
   refresh: jest.fn(async () => {}),
   findWatch: jest.fn(async () => {}),
+  getFaces: jest.fn(async (): Promise<Faces> => ({ current: 1, ids: [1, 7] })),
+  setFace: jest.fn(
+    async (current: number): Promise<Faces> => ({ current, ids: [1, 7] }),
+  ),
   stopRinging: jest.fn(async () => {}),
   copyMeasurements: jest.fn(async () => ({ received: 49, added: 2 })),
   getStepGoal: jest.fn(async () => 8000),
@@ -265,6 +270,7 @@ const ready: WatchState = {
   battery: 87,
   firmware: '1.0.12',
   canBeFound: true,
+  hasRecordsAndSettings: true,
   schedules: ['MOVE_REMINDER'],
   ringing: false,
 };
@@ -594,6 +600,54 @@ test('shows the alarms the watch has after every change', async () => {
   expect(mockWatch.deleteAlarm).not.toHaveBeenCalled();
   await agree();
   expect(mockWatch.deleteAlarm).toHaveBeenCalledWith(3);
+});
+
+test('changes the clock face to one that is on the watch', async () => {
+  await renderWatch(ready);
+  expect(mockWatch.getFaces).not.toHaveBeenCalled();
+  await press('Clock face');
+  expect(text()).toContain('Face 7');
+  expect(mockWatch.setFace).not.toHaveBeenCalled();
+  await toggle('Face 7', true);
+  expect(mockWatch.setFace).toHaveBeenCalledWith(7);
+  expect(text()).toContain('The watch now shows face 7');
+});
+
+test('steps through clock faces if the watch only tells the current one', async () => {
+  mockWatch.getFaces.mockResolvedValueOnce({ current: 0 });
+  await renderWatch(ready);
+  await press('Clock face');
+  expect(button('Previous face').props.disabled).toBe(true);
+  // This watch has no face 1, and stays where it is.
+  mockWatch.setFace.mockResolvedValueOnce({ current: 0 });
+  await press('Next face');
+  expect(mockWatch.setFace).toHaveBeenCalledWith(1);
+  expect(text()).toContain('still shows face 0');
+});
+
+test('says when the watch does not tell its clock face', async () => {
+  mockWatch.getFaces.mockRejectedValueOnce(
+    new Error('The watch did not answer'),
+  );
+  await renderWatch(ready);
+  await press('Clock face');
+  expect(text()).toContain('The watch did not answer');
+  expect(() => button('Next face')).toThrow();
+  await press('Read again');
+  expect(text()).toContain('Face 7');
+});
+
+test('offers only what a watch of another kind can do', async () => {
+  await renderWatch({ ...ready, hasRecordsAndSettings: false, schedules: [] });
+  expect(button('Clock face')).toBeTruthy();
+  expect(button('Find watch')).toBeTruthy();
+  expect(() => button('Alarms')).toThrow();
+  expect(() => button('Watch settings')).toThrow();
+  expect(text()).toContain('only the basics');
+
+  await openTab('Today');
+  expect(() => button('Copy measurements')).toThrow();
+  expect(() => button('Show my step goal')).toThrow();
 });
 
 test('writes a setting only when it is valid and saved', async () => {

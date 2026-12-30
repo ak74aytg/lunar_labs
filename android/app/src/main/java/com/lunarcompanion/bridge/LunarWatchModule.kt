@@ -38,6 +38,11 @@ class LunarWatchModule(
 
   override fun findWatch(promise: Promise) = tell(promise) { findWatch(it) }
 
+  override fun getFaces(promise: Promise) = ask(promise, { it.toMap() }) { faces(it) }
+
+  override fun setFace(id: Double, promise: Promise) =
+      ask(promise, { it.toMap() }) { setFace(id.toInt(), it) }
+
   override fun stopRinging(promise: Promise) = core.stopRinging(promise.unit())
 
   override fun copyMeasurements(deleteFromWatch: Boolean, promise: Promise) =

@@ -41,8 +41,23 @@ export function WatchScreen({
         {watch.paired && <Paired key={watch.phase} watch={watch} />}
       </Card>
       {watch.error != null && <ErrorNotice message={watch.error} />}
+      {ready && !watch.hasRecordsAndSettings && (
+        <Text tone="muted">
+          This app knows only the basics of this kind of watch so far: battery,
+          clock, clock face and finding the watch. Measurements, alarms and
+          settings are not available yet.
+        </Text>
+      )}
       <Card>
         {ready && (
+          <ListRow
+            icon="face"
+            label="Clock face"
+            detail="Choose one that is on the watch"
+            onPress={() => onOpen('faces')}
+          />
+        )}
+        {ready && watch.hasRecordsAndSettings && (
           <>
             <ListRow
               icon="alarm"

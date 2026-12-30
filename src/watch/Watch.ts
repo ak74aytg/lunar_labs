@@ -5,6 +5,7 @@ import type {
   Alarm,
   CopyResult,
   Day,
+  Faces,
   Profile,
   Schedule,
   ScheduleSetting,
@@ -26,6 +27,9 @@ export const Watch = {
   /** Reads the battery level and sets the watch's clock. */
   refresh: () => NativeLunarWatch.refresh(),
   findWatch: () => NativeLunarWatch.findWatch(),
+  faces: (): Promise<Faces> => NativeLunarWatch.getFaces(),
+  /** Resolves to what the watch shows afterwards. */
+  setFace: (id: number): Promise<Faces> => NativeLunarWatch.setFace(id),
   stopRinging: () => NativeLunarWatch.stopRinging(),
 
   /** Ask the user before calling this with [deleteFromWatch]. */

@@ -11,10 +11,16 @@ type State = {
   battery?: CodegenTypes.Int32 | null;
   firmware?: string | null;
   canBeFound: boolean;
+  hasRecordsAndSettings: boolean;
   schedules: string[];
   syncing?: string | null;
   ringing: boolean;
   error?: string | null;
+};
+
+type Faces = {
+  current: CodegenTypes.Int32;
+  ids?: CodegenTypes.Int32[] | null;
 };
 
 type CopyResult = {
@@ -102,6 +108,8 @@ export interface Spec extends TurboModule {
   forget(): Promise<void>;
   refresh(): Promise<void>;
   findWatch(): Promise<void>;
+  getFaces(): Promise<Faces>;
+  setFace(id: CodegenTypes.Int32): Promise<Faces>;
   stopRinging(): Promise<void>;
   copyMeasurements(deleteFromWatch: boolean): Promise<CopyResult>;
   getDay(daysAgo: CodegenTypes.Int32): Promise<Day>;

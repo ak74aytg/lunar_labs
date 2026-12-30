@@ -1,17 +1,17 @@
 # Lunar Companion
 
-An independent Android companion app for the boAt Lunar Discovery smartwatch. The boAt Wave Sigma 3 is
-[being tried](#other-watches). It is not affiliated with or endorsed by boAt.
+An independent Android companion app for the boAt Lunar Discovery smartwatch. The basics of
+the boAt Wave Sigma 3 are [being tried](#other-watches). It is not affiliated with or endorsed by boAt.
 
 The goal is to replace the boAt Crest app for connectivity and the watch functions that can be
 supported. The app finds and connects your watch, and offers battery level, clock, measurements,
-alarms, settings and *find watch*. For any other device it is a Bluetooth Low Energy
+alarms, settings, clock faces and *find watch*. For any other device it is a Bluetooth Low Energy
 explorer that shows what the device openly offers.
 
 The watch functions speak the protocol of boAt Crest 5.7.8, as read from that app. **Confirmed on a
 real watch so far:** pairing, clock, battery level, firmware version, finding the watch, reading alarms
-and settings, and copying measurements without deleting them. Sleep, changing settings and alarms, and
-clearing the watch have only been tried with a simulated watch.
+and settings, and copying measurements without deleting them. Sleep, changing settings, alarms and
+clock faces, and clearing the watch have only been tried with a simulated watch.
 
 ## Status
 
@@ -23,7 +23,8 @@ clearing the watch have only been tried with a simulated watch.
 | 4. Measurements, alarms, settings, finding watch and phone | Implemented. Finding the watch, reading and copying work with a real watch, changing and clearing are to be confirmed |
 
 Not supported: notifications and calls on the watch, workouts, weather, music control, emergency
-contacts, watch faces and firmware updates.
+contacts, adding new clock faces and firmware updates. *Clock face* only switches between those that
+are already on the watch.
 
 What is known about the watch, and the order in which to confirm it, is in
 [docs/protocol.md](docs/protocol.md).
@@ -31,13 +32,16 @@ What is known about the watch, and the order in which to confirm it, is in
 ## Other watches
 
 The app connects to any Bluetooth Low Energy device, and goes by what a device offers instead of its
-name. Every watch with the data channel in [docs/protocol.md](docs/protocol.md) gets the watch
-functions. Each watch has its own pairing and measurements on the phone.
+name. Every watch with the data channel in [docs/protocol.md](docs/protocol.md) can be paired. Two
+kinds of watches have that channel but speak different protocols, so *Pair* first finds out which one
+it is. Each watch has its own pairing and measurements on the phone.
 
-**boAt Wave Sigma 3:** not confirmed. It is not known which protocol it speaks. If the app shows *Pair*
-after connecting, it has the same data channel. If it says *Watch functions not available*, it needs
-code of its own: start a recording under *Observations*, connect, and share the file. Recordings can
-contain health data.
+**boAt Wave Sigma 3:** according to boAt Crest it speaks the
+[KaHa protocol](docs/protocol.md#the-other-protocol-kaha). The app has its basics: pairing, clock,
+battery level, firmware version, clock faces, finding the watch and finding the phone. Measurements,
+alarms and settings are missing. **None of this is confirmed on a real watch yet.** If pairing fails, or
+the app says *Watch functions not available*, start a recording under *Observations*, connect, tap *Pair*
+if it is there, and share the file. Recordings can contain health data.
 
 ## Rules the code follows
 

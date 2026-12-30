@@ -33,7 +33,8 @@ export function TodayScreen({
 }) {
   const { value, error, loading } = useDay(daysAgo, version);
   const [copying, setCopying] = useState(false);
-  const ready = watch.phase === 'READY';
+  const connected = watch.phase === 'READY';
+  const ready = connected && watch.hasRecordsAndSettings;
 
   return (
     <>
@@ -55,7 +56,7 @@ export function TodayScreen({
               label="Copy measurements"
               onPress={() => setCopying(true)}
             />
-          ) : (
+          ) : connected ? null : (
             <IconButton
               filled
               icon="bluetooth"
@@ -79,6 +80,7 @@ export function TodayScreen({
               key={value.day.date}
               value={value}
               ready={ready}
+              connected={connected}
               onCopy={() => setCopying(true)}
               onOpenWatch={onOpenWatch}
             />
@@ -98,11 +100,14 @@ export function TodayScreen({
 function DayContent({
   value: { day, timeline, daysAgo },
   ready,
+  connected,
   onCopy,
   onOpenWatch,
 }: {
   value: NonNullable<ReturnType<typeof useDay>['value']>;
+  /** Measurements can be copied now. */
   ready: boolean;
+  connected: boolean;
   onCopy: () => void;
   onOpenWatch: () => void;
 }) {
@@ -116,6 +121,8 @@ function DayContent({
           message={`This phone has no measurements of this day. ${
             ready
               ? 'They appear once you copy them from the watch.'
+              : connected
+              ? 'This app cannot copy them from this kind of watch yet.'
               : 'Connect to your watch to copy them.'
           }`}
         >
