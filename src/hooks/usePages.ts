@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import { BackHandler } from 'react-native';
 
-export type Page = 'log' | 'services' | 'alarms' | 'settings';
+export type Page = 'log' | 'services' | 'alarms' | 'faces' | 'settings';
 
-const ABOUT_THE_DEVICE: Page[] = ['services', 'alarms', 'settings'];
+const ABOUT_THE_DEVICE: Page[] = ['services', 'alarms', 'faces', 'settings'];
 
 /** The pages opened on top of the tabs, the visible one last. */
 export function usePages(connected: boolean) {

@@ -52,6 +52,14 @@ enum class WatchPhase {
   READY,
 }
 
+/** The two languages that watches speak on the same data channel. docs/protocol.md has both. */
+enum class WatchProtocol {
+  /** boAt Lunar Discovery. */
+  SMA,
+  /** boAt Wave Sigma 3. This app knows only the basics of it. */
+  KAHA,
+}
+
 data class WatchState(
     /** The device has the watch's data channel. Stays true while reconnecting. */
     val supported: Boolean = false,
@@ -60,11 +68,21 @@ data class WatchState(
     val paired: Boolean = false,
     val battery: Int? = null,
     val firmware: String? = null,
+    /** Known once the watch is paired. */
+    val protocol: WatchProtocol? = null,
+    /** Only watches that speak [WatchProtocol.SMA] describe themselves. */
     val info: DeviceInfo? = null,
     /** The kind of measurement being copied right now. */
     val syncing: HealthType? = null,
     val error: String? = null,
-)
+) {
+  val canBeFound
+    get() = protocol == WatchProtocol.KAHA || info?.canBeFound == true
+
+  /** This app can copy measurements, and change alarms and settings. */
+  val hasRecordsAndSettings
+    get() = protocol == WatchProtocol.SMA
+}
 
 data class SyncResult(val received: Int, val added: Int)
 
@@ -88,8 +106,9 @@ class WatchSession(
   }
 
   private class Request(
-      val command: Command,
+      val message: Message,
       var tries: Int,
+      val timeoutMs: Long,
       val done: (Result<ByteArray>) -> Unit,
   )
 
@@ -104,8 +123,13 @@ class WatchSession(
   private var channel: Any? = null
   private val open
     get() = channel != null
+  private val isKaha
+    get() = protocol == WatchProtocol.KAHA
 
   private val reader = FrameReader()
+  private val kahaReader = KahaReader()
+  /** What is spoken now. Differs from the state only while finding out during pairing. */
+  private var protocol = WatchProtocol.SMA
   private val queue = ArrayDeque<Request>()
   private var current: Request? = null
   private var pairing: ((Result<Unit>) -> Unit)? = null
@@ -121,17 +145,21 @@ class WatchSession(
   fun onConnected(address: String) {
     if (address != this.address) state = WatchState()
     this.address = address
-    val info = store.pairing(address)?.let { DeviceInfo.decode(it) }
+    val stored = store.pairing(address)
+    val kaha = stored != null && stored.contentEquals(KAHA_PAIRING)
+    val info = if (kaha) null else stored?.let { DeviceInfo.decode(it) }
+    protocol = if (kaha) WatchProtocol.KAHA else WatchProtocol.SMA
     update {
       copy(
           supported = true,
           phase = WatchPhase.IDLE,
-          paired = info != null,
+          paired = stored != null,
+          protocol = if (stored == null) null else this@WatchSession.protocol,
           info = info,
           error = null,
       )
     }
-    if (info != null) logIn {}
+    if (stored != null) logIn {}
   }
 
   /** Call when the connection is gone. [reconnecting] keeps what is known about the watch. */
@@ -163,30 +191,64 @@ class WatchSession(
   fun onData(packet: ByteArray) {
     // The user can also just listen to the channel. That must not make this app answer.
     if (!open) return
-    if (current != null) {
+    current?.let {
       // Long answers arrive in many packets.
       link.cancel(answerTimeout)
-      link.schedule(ANSWER_TIMEOUT_MS, answerTimeout)
+      link.schedule(it.timeoutMs, answerTimeout)
     }
-    reader.add(packet).forEach(::onFrame)
+    when (protocol) {
+      WatchProtocol.SMA -> reader.add(packet).forEach(::onFrame)
+      WatchProtocol.KAHA -> kahaReader.add(packet)?.let(::onKahaMessage)
+    }
   }
 
-  /** Pairs this app with the watch, which may ask for a confirmation, and logs in. */
+  /**
+   * Pairs this app with the watch, which may ask for a confirmation, and logs in.
+   *
+   * Both kinds of watches have the same data channel. So this first asks for the time in the way
+   * only one of them understands.
+   */
   fun pair(done: (Result<Unit>) -> Unit) =
       begin(WatchPhase.PAIRING, done) { finish ->
         pairing = finish
-        link.schedule(PAIRING_TIMEOUT_MS, pairingTimeout)
-        request(Command.pair(newId())) { answer ->
-          answer.fold(
-              { if (!accepted(it)) endPairing(refused("The watch refused to pair")) },
-              { endPairing(Result.failure(it)) },
-          )
+        protocol = WatchProtocol.KAHA
+        request(KahaCommand.readTime(), tries = PROBE_TRIES, timeoutMs = PROBE_TIMEOUT_MS) { answer
+          ->
+          when {
+            answer.isSuccess -> onKahaPaired()
+            // The connection may have ended instead.
+            open && pairing != null -> pairSma()
+          }
         }
       }
 
+  private fun pairSma() {
+    protocol = WatchProtocol.SMA
+    link.schedule(PAIRING_TIMEOUT_MS, pairingTimeout)
+    request(Command.pair(newId())) { answer ->
+      answer.fold(
+          { if (!accepted(it)) endPairing(refused("The watch refused to pair")) },
+          { endPairing(Result.failure(it)) },
+      )
+    }
+  }
+
+  /** These watches have no number to log in with, and do not ask for a confirmation. */
+  private fun onKahaPaired() {
+    val finish = pairing ?: return
+    pairing = null
+    store.savePairing(address!!, KAHA_PAIRING)
+    update { copy(paired = true, protocol = WatchProtocol.KAHA, info = null) }
+    kahaReady(finish) { request(KahaCommand.endPairing(), tries = 1) {} }
+  }
+
   /** Starts a session with a paired watch. Happens by itself after connecting. */
   fun logIn(done: (Result<Unit>) -> Unit) =
-      begin(WatchPhase.LOGGING_IN, done) { finish -> startSession(finish) }
+      begin(WatchPhase.LOGGING_IN, done) { finish ->
+        // Pairing that was cut short leaves the wrong protocol behind.
+        protocol = state.protocol ?: WatchProtocol.SMA
+        if (isKaha) startKahaSession(finish) else startSession(finish)
+      }
 
   /** Removes the pairing from this phone. Like Crest, this does not tell the watch. */
   fun forget() {
@@ -196,6 +258,7 @@ class WatchSession(
       copy(
           phase = if (phase == WatchPhase.OFFLINE) phase else WatchPhase.IDLE,
           paired = false,
+          protocol = null,
           info = null,
           syncing = null,
           error = null,
@@ -211,7 +274,41 @@ class WatchSession(
     }
   }
 
-  fun findWatch(done: (Result<Unit>) -> Unit) = order(Command.findWatch(), done)
+  fun findWatch(done: (Result<Unit>) -> Unit) =
+      order(if (isKaha) KahaCommand.findWatch() else Command.findWatch(), done)
+
+  /** Reads which clock face the watch shows, and which others it has if it can tell. */
+  fun faces(done: (Result<WatchFaces>) -> Unit) {
+    if (!isKaha) {
+      ask(Command.readFace(), done, WatchFaces::decodeNumber)
+      return
+    }
+    ask(
+        KahaCommand.readFaces(),
+        { ids: Result<List<Int>> ->
+          ids.fold(
+              { all ->
+                request(KahaCommand.readFace(), tries = 1) { answer ->
+                  done(
+                      answer.mapCatching {
+                        WatchFaces(WatchFaces.decodeId(it) ?: throw notReported(), all)
+                      }
+                  )
+                }
+              },
+              { done(Result.failure(it)) },
+          )
+        },
+        WatchFaces::decodeIds,
+    )
+  }
+
+  /** Shows another clock face, and reports the one the watch shows afterwards. */
+  fun setFace(id: Int, done: (Result<WatchFaces>) -> Unit) {
+    require(id in 0..(if (isKaha) 0xffff else Byte.MAX_VALUE.toInt())) { "No such clock face" }
+    val command = if (isKaha) KahaCommand.setFace(id) else Command.setFace(id)
+    order(command) { set -> set.fold({ faces(done) }, { done(Result.failure(it)) }) }
+  }
 
   /**
    * Copies measurements from the watch to this phone.
@@ -222,6 +319,7 @@ class WatchSession(
    */
   fun sync(delete: Boolean, done: (Result<SyncResult>) -> Unit) {
     requireReady()
+    if (isKaha) throw unknownFunction()
     if (state.syncing != null) {
       throw WatchException(WatchErrorCode.NOT_READY, "Measurements are already being copied")
     }
@@ -422,10 +520,48 @@ class WatchSession(
     }
   }
 
+  /** There is nothing to log in with. An answer shows that the watch listens. */
+  private fun startKahaSession(finish: (Result<Unit>) -> Unit) {
+    update { copy(phase = WatchPhase.LOGGING_IN) }
+    request(KahaCommand.readTime()) { answer ->
+      answer.fold({ kahaReady(finish) {} }, { finish(Result.failure(it)) })
+    }
+  }
+
+  /** Follows the order of Crest. [greet] comes after what the watch needs to know. */
+  private fun kahaReady(finish: (Result<Unit>) -> Unit, greet: () -> Unit) {
+    update { copy(phase = WatchPhase.READY) }
+    finish(Result.success(Unit))
+    setClock {
+      request(KahaCommand.setPhoneType(), tries = 1) {}
+      greet()
+      readBattery {}
+      readFirmware {}
+    }
+  }
+
+  private fun onKahaMessage(message: Frame) {
+    if (message.reply) {
+      val request = current ?: return
+      val command = request.message as? KahaCommand ?: return
+      if (message.key != command.key) return
+      if (command.confirmed && message.data.firstOrNull() != KahaCommand.SUCCESS) {
+        finish(request, refused("The watch refused this request"))
+      } else {
+        finish(request, Result.success(message.data))
+      }
+      return
+    }
+    if (message.key == KahaCommand.FIND_PHONE) {
+      link.send(KahaCommand.confirmFindPhone()) {}
+      listener.onFindPhone(searching = message.data.take(2) == KahaCommand.SEARCHING)
+    }
+  }
+
   private fun onFrame(frame: Frame) {
     if (frame.reply) {
       val request = current ?: return
-      if (frame.key != request.command.key || frame.flag != request.command.flag) return
+      if (frame.key != request.message.key || frame.flag != request.message.flag) return
       if (frame.refused) retry(request, refused("The watch refused this request"))
       else finish(request, Result.success(frame.data))
       return
@@ -459,10 +595,12 @@ class WatchSession(
     link.cancel(pairingTimeout)
     val raw = data.copyOfRange(1, data.size)
     store.savePairing(address!!, raw)
-    update { copy(paired = true, info = DeviceInfo.decode(raw)) }
+    update {
+      copy(paired = true, protocol = WatchProtocol.SMA, info = DeviceInfo.decode(raw))
+    }
     startSession(finish)
     // This is the outcome of the request, even if its own answer got lost.
-    current?.let { if (it.command.key == Key.IDENTITY) finish(it, Result.success(data)) }
+    current?.let { if (it.message.key == Key.IDENTITY) finish(it, Result.success(data)) }
   }
 
   private fun endPairing(result: Result<Unit>) {
@@ -472,7 +610,18 @@ class WatchSession(
     finish(result)
   }
 
-  private fun setClock(done: (Result<Unit>) -> Unit) =
+  private fun setClock(done: (Result<Unit>) -> Unit) {
+    if (isKaha) {
+      // The first request waits for its turn, so that the time is right when it is sent.
+      request(KahaCommand.readTime(), tries = 1) {
+        request(KahaCommand.setTime(now()), tries = 1, first = true) { time ->
+          done(time.map {})
+        }
+      }
+    } else setSmaClock(done)
+  }
+
+  private fun setSmaClock(done: (Result<Unit>) -> Unit) =
       request(Command.setTimeZone(now().offset)) { zone ->
         // Sent at once and only once, because any delay would set the watch to a time in the past.
         request(Command.setTime(now().toLocalDateTime()), tries = 1, first = true) { time ->
@@ -481,57 +630,63 @@ class WatchSession(
       }
 
   private fun readBattery(done: (Result<Unit>) -> Unit) =
-      request(Command.readBattery()) { done(it.map(::onBattery)) }
+      if (isKaha) {
+        request(KahaCommand.readBattery(), tries = 1) { done(it.map(::onBattery)) }
+      } else {
+        request(Command.readBattery()) { done(it.map(::onBattery)) }
+      }
 
   private fun onBattery(data: ByteArray) {
     val percent = data.firstOrNull() ?: return
     update { copy(battery = percent.toInt().coerceIn(0, 100)) }
   }
 
-  private fun readFirmware(done: (Result<Unit>) -> Unit) =
-      request(Command.readFirmware()) { answer ->
-        done(
-            answer.map { data ->
-              val version = data.joinToString(".") { (it.toInt() and 0xff).toString() }
-              update { copy(firmware = version.ifEmpty { null }) }
-            }
-        )
+  private fun readFirmware(done: (Result<Unit>) -> Unit) {
+    if (isKaha) {
+      request(KahaCommand.readFirmware(), tries = 1) { answer ->
+        done(answer.map { data -> update { copy(firmware = KahaCommand.decodeText(data)) } })
       }
-
-  /** Sends a command that changes something. */
-  private fun order(command: Command, done: (Result<Unit>) -> Unit) {
-    requireReady()
-    request(command) { done(it.map {}) }
-  }
-
-  /** Reads something. Once only, as a watch may simply not know what is asked. */
-  private fun <T> ask(command: Command, done: (Result<T>) -> Unit, decode: (ByteArray) -> T?) {
-    requireReady()
-    request(command, tries = 1) { answer ->
+      return
+    }
+    request(Command.readFirmware()) { answer ->
       done(
-          answer.mapCatching {
-            decode(it)
-                ?: throw WatchException(
-                    WatchErrorCode.NOT_REPORTED,
-                    "The watch did not report this setting",
-                )
+          answer.map { data ->
+            val version = data.joinToString(".") { (it.toInt() and 0xff).toString() }
+            update { copy(firmware = version.ifEmpty { null }) }
           }
       )
     }
   }
 
+  /** Sends a command that changes something. */
+  private fun order(command: Message, done: (Result<Unit>) -> Unit) {
+    requireReady()
+    requireSpoken(command)
+    request(command) { done(it.map {}) }
+  }
+
+  /** Reads something. Once only, as a watch may simply not know what is asked. */
+  private fun <T> ask(command: Message, done: (Result<T>) -> Unit, decode: (ByteArray) -> T?) {
+    requireReady()
+    requireSpoken(command)
+    request(command, tries = 1) { answer ->
+      done(answer.mapCatching { decode(it) ?: throw notReported() })
+    }
+  }
+
   /** With [first], the request does not wait for the ones that are already in the queue. */
   private fun request(
-      command: Command,
+      command: Message,
       tries: Int = TRIES,
       first: Boolean = false,
+      timeoutMs: Long = ANSWER_TIMEOUT_MS,
       done: (Result<ByteArray>) -> Unit,
   ) {
     if (!open) {
       done(Result.failure(disconnected()))
       return
     }
-    queue.add(if (first) 0 else queue.size, Request(command, tries, done))
+    queue.add(if (first) 0 else queue.size, Request(command, tries, timeoutMs, done))
     sendNext()
   }
 
@@ -545,8 +700,8 @@ class WatchSession(
 
   private fun transmit(request: Request) {
     request.tries--
-    link.schedule(ANSWER_TIMEOUT_MS, answerTimeout)
-    link.send(request.command.encode()) { sent ->
+    link.schedule(request.timeoutMs, answerTimeout)
+    link.send(request.message.encode()) { sent ->
       sent.onFailure { finish(request, Result.failure(it)) }
     }
   }
@@ -555,7 +710,7 @@ class WatchSession(
   private fun retry(request: Request, result: Result<ByteArray>) {
     link.cancel(answerTimeout)
     // Half a message is of no use to the next attempt.
-    reader.reset()
+    resetReaders()
     if (request.tries > 0) transmit(request) else finish(request, result)
   }
 
@@ -569,7 +724,7 @@ class WatchSession(
 
   private fun endRequests() {
     channel = null
-    reader.reset()
+    resetReaders()
     link.cancel(answerTimeout)
     val pending = listOfNotNull(current) + queue
     current = null
@@ -578,15 +733,25 @@ class WatchSession(
     endPairing(Result.failure(disconnected()))
   }
 
+  private fun resetReaders() {
+    reader.reset()
+    kahaReader.reset()
+  }
+
   private fun requireReady() {
     if (state.phase != WatchPhase.READY) {
       throw WatchException(WatchErrorCode.NOT_READY, "The app is not logged in to the watch")
     }
   }
 
+  /** Keeps messages of one protocol away from watches that speak the other. */
+  private fun requireSpoken(command: Message) {
+    if ((command is KahaCommand) != isKaha) throw unknownFunction()
+  }
+
   private fun requireOffered(setting: ScheduleSetting): DeviceInfo {
     requireReady()
-    val info = state.info!!
+    val info = state.info ?: throw unknownFunction()
     if (!setting.isOffered(info)) {
       throw WatchException(WatchErrorCode.NOT_REPORTED, "This watch does not have this setting")
     }
@@ -604,6 +769,15 @@ class WatchSession(
 
   private fun <T> refused(message: String) = failure<T>(WatchErrorCode.REFUSED, message)
 
+  private fun notReported() =
+      WatchException(WatchErrorCode.NOT_REPORTED, "The watch did not report this setting")
+
+  private fun unknownFunction() =
+      WatchException(
+          WatchErrorCode.NOT_REPORTED,
+          "This app does not know this function of the watch yet",
+      )
+
   private fun disconnected() =
       WatchException(WatchErrorCode.DISCONNECTED, "The connection to the watch has ended")
 
@@ -615,5 +789,10 @@ class WatchSession(
     const val ANSWER_TIMEOUT_MS = 8_000L
     const val TRIES = 3
     const val PAIRING_TIMEOUT_MS = 60_000L
+    // Watches have answered within 1.3 seconds so far.
+    const val PROBE_TIMEOUT_MS = 2_500L
+    const val PROBE_TRIES = 2
+    /** Stored for a watch without a description. A description is always longer. */
+    val KAHA_PAIRING = "kaha".toByteArray()
   }
 }

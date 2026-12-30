@@ -56,6 +56,18 @@ class WatchSessionTest {
     events.clear()
   }
 
+  /** Pairing first asks in the other protocol, which this watch ignores. */
+  private fun startPairing(done: (Result<Unit>) -> Unit) {
+    session.pair(done)
+    if (watch.opens) skipProbe()
+  }
+
+  private fun skipProbe() {
+    watch.advance(WatchSession.PROBE_TRIES * WatchSession.PROBE_TIMEOUT_MS)
+    assertEquals(List(2) { "other 00 06 04 00" }, events.take(2))
+    repeat(2) { events.removeAt(0) }
+  }
+
   @Test
   fun `sends nothing until the user asks`() {
     session.onConnected("AA")
@@ -71,7 +83,7 @@ class WatchSessionTest {
   @Test
   fun `pairs, remembers the watch and logs in`() {
     session.onConnected("AA")
-    session.pair(done)
+    startPairing(done)
     assertEquals(PAIRING, session.state.phase)
     assertNull(result)
 
@@ -137,7 +149,7 @@ class WatchSessionTest {
   @Test
   fun `a declined pairing leaves nothing behind`() {
     session.onConnected("AA")
-    session.pair(done)
+    startPairing(done)
     watch.push(Key.IDENTITY, Flag.UPDATE, bytesOf(1))
 
     assertEquals(WatchErrorCode.REFUSED, error)
@@ -149,14 +161,14 @@ class WatchSessionTest {
   fun `a watch can refuse to pair at once`() {
     watch.answers[Key.IDENTITY] = { bytesOf(1) }
     session.onConnected("AA")
-    session.pair(done)
+    startPairing(done)
     assertEquals(WatchErrorCode.REFUSED, error)
   }
 
   @Test
   fun `pairing waits only so long for a confirmation`() {
     session.onConnected("AA")
-    session.pair(done)
+    startPairing(done)
     watch.advance(WatchSession.PAIRING_TIMEOUT_MS)
     assertEquals(WatchErrorCode.NO_ANSWER, error)
 
@@ -170,7 +182,7 @@ class WatchSessionTest {
   fun `pairs even if the answer to the request got lost`() {
     watch.answers[Key.IDENTITY] = { null }
     session.onConnected("AA")
-    session.pair(done)
+    startPairing(done)
     watch.push(Key.IDENTITY, Flag.UPDATE, bytesOf(0) + deviceInfo())
 
     assertEquals(READY, session.state.phase)
@@ -422,6 +434,7 @@ class WatchSessionTest {
     assertEquals(emptyList<String>(), events)
 
     watch.openings.removeFirst()(Result.success(Unit))
+    skipProbe()
     assertEquals(listOf("0301/20 12 34 56 78"), events)
     assertNull(result)
   }
@@ -430,13 +443,13 @@ class WatchSessionTest {
   fun `a failed channel leads back to where it started`() {
     watch.opens = false
     session.onConnected("AA")
-    session.pair(done)
+    startPairing(done)
     assertTrue(result!!.isFailure)
     assertEquals(IDLE, session.state.phase)
     assertEquals("no channel", session.state.error)
 
     watch.opens = true
-    session.pair {}
+    startPairing {}
     assertEquals(PAIRING, session.state.phase)
     assertNull(session.state.error)
   }
@@ -507,6 +520,32 @@ class WatchSessionTest {
   }
 
   @Test
+  fun `changes the clock face and reports what the watch shows`() {
+    becomeReady()
+    var face = 2
+    watch.answers[Key.WATCH_FACE] = {
+      if (it.flag == Flag.UPDATE) face = it.data[0].toInt()
+      if (it.flag == Flag.READ) bytesOf(face) else bytesOf(0)
+    }
+    session.faces(done)
+    assertEquals(WatchFaces(2, null), result!!.getOrThrow())
+
+    result = null
+    session.setFace(3, done)
+    assertEquals(WatchFaces(3, null), result!!.getOrThrow())
+    assertEquals(listOf("021f/10", "021f/00 03", "021f/10"), events)
+    assertThrows(IllegalArgumentException::class.java) { session.setFace(128) {} }
+    assertThrows(IllegalArgumentException::class.java) { session.setFace(-1) {} }
+  }
+
+  @Test
+  fun `says when the watch does not tell its clock face`() {
+    becomeReady()
+    session.faces(done)
+    assertEquals(WatchErrorCode.NOT_REPORTED, error)
+  }
+
+  @Test
   fun `reads and changes settings`() {
     becomeReady()
     watch.answers[Key.STEP_GOAL] = { hex("00 00 27 10") }
@@ -569,7 +608,12 @@ private class FakeWatch(private val events: MutableList<String>) : WatchLink {
   }
 
   override fun send(message: ByteArray, done: (Result<Unit>) -> Unit) {
-    val frame = Frame.decode(message)!!
+    val frame = Frame.decode(message)
+    if (frame == null) {
+      events += "other ${message.toHex()}"
+      done(Result.success(Unit))
+      return
+    }
     val name = "%04x/%02x".format(frame.key, frame.flag)
     if (frame.reply) {
       assertEquals(0, frame.data.size)
@@ -601,7 +645,7 @@ private class FakeWatch(private val events: MutableList<String>) : WatchLink {
   }
 }
 
-private class FakeStore(private val events: MutableList<String>) : WatchStore {
+internal class FakeStore(private val events: MutableList<String>) : WatchStore {
   val pairings = mutableMapOf<String, ByteArray>()
   var full = false
 

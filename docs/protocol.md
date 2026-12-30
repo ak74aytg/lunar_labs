@@ -148,12 +148,21 @@ other.
 | `020e` time format | read, update | `00` 24 hours, `01` AM and PM |
 | `0209` … `029c` schedules | read, update | See below |
 | `0210` alarms | read, create, update, delete | See below |
+| `021f` clock face | read, update | One signed byte: the number of the clock face. See below |
 | `0234` find watch | update | None. Crest sends `01` to another type, `SMA_CHROME_RESILIO` |
 | `0301` pairing, `0302` login | create | The number of the app |
 | `0502` … `050d` measurements | read, delete | See below |
 
 The watch sends by itself: `0203/00` battery level, `0213/00` it looks for the phone (`00` start,
 otherwise stop), and `0301` as described above.
+
+### Clock faces
+
+Crest reads `021f` on another type, `SMA_F2`, and takes the answer as one signed byte. The library
+allows an update as well. That an update carries the same byte is an **assumption**, and Crest never
+sends one to this watch: it only uploads new clock faces. The description of this watch does not list
+the newer keys `0227` and `026a`. So the app offers a change only after the watch has told its current
+number, goes one number up or down, and then reads which number the watch shows.
 
 ### Measurements
 
@@ -214,7 +223,50 @@ Crest also knows these keys. They are listed so that nobody has to search again.
 | `0504`, `0506`, `0508`, `050e`, `0529` | Blood pressure, workouts, temperature, respiratory rate |
 
 **Off limits**, because a mistake can damage the watch or delete data: `01…` and `07…` (firmware,
-files and watch faces), `0222` (switch off), `0609` (factory test) and the flag `40` (reset).
+files and new watch faces), `0222` (switch off), `0609` (factory test) and the flag `40` (reset).
+
+## The other protocol: KaHa
+
+Status **Crest** for this whole section. No watch that speaks it has been seen yet.
+
+Crest treats the boAt Wave Sigma 3 (`WaveSigma3BleApiImpl`) as a relative of older watches made by
+KaHa. They use **the same service and characteristics** `6e400001…` to `6e400003…`, but other
+messages. Whether this also holds for the *Sigma 3 Curv* was not checked.
+
+| Byte | Content |
+| --- | --- |
+| 0 | Group. An answer adds `80` |
+| 1 | Command |
+| 2–3 | Length of the whole message, little-endian |
+| 4… | Data |
+
+There is no checksum, login or number of the app. `Kaha.kt` has the complete list of messages this app
+sends:
+
+| Message | About | Answer from byte 4 on |
+| --- | --- | --- |
+| `00 06 04 00` | Read the time | Century, year, month, day, hour, minute, second |
+| `00 87 0e 00` + 10 bytes | Set the time: century (`14` for 20), year, month, day, hour, minute, second, `+` or `-` as text, hours and minutes from UTC | `01` accepted |
+| `00 86 05 00 00` | The phone runs Android | Not used |
+| `00 91 14 00 01` + 15 zero bytes | Pairing is complete | Not used |
+| `00 08 04 00` | Battery | Percent |
+| `00 02 04 00` | Firmware version | Text |
+| `02 a5 06 00 01 03` | Find watch: start, number of times | Not used |
+| `02 0d 04 00` | List the clock faces | One byte, probably their number; then 2 bytes for each, little-endian |
+| `02 0f 04 00` | Current clock face | 2 bytes, little-endian |
+| `02 8f 06 00` + 2 bytes | Show a clock face. Crest always sends 0 as the second byte | `01` accepted |
+| `81 05 05 00 01` | Answer to *find phone* | |
+
+The watch sends `01 05` by itself when it looks for the phone: `01 01` to start, anything else to stop.
+
+**Telling the two apart.** When the user taps *Pair*, the app sends `00 06 04 00` up to twice, and waits
+2.5 seconds each time. A watch that answers speaks KaHa. Otherwise the app goes on with `0301/20`. This
+order was chosen because the first bytes of the other protocol could be taken for the start of a long
+KaHa message, while a KaHa message lacks the start byte `ab`. The kind is stored with the pairing, so a
+paired watch only ever gets messages of its own protocol.
+
+**Off limits**: `06 80` (Bluetooth off), `06 81` (reset), `06 82` (switch off), and everything that
+uploads files or deletes clock faces.
 
 ## Sources in Crest
 
@@ -229,6 +281,8 @@ no code was copied from it.
 | Connecting, pairing, login, repetition | `com.szabh.smable3.component.BaseBleConnector` |
 | Content of records, settings and the watch's description | `com.szabh.smable3.entity`, such as `BleActivity`, `BleSleep`, `BleAlarm`, `BleDeviceInfo` |
 | Behavior for this watch type | `com.coveiot.android.bleabstract`: `bleimpl.SmaUltimaAriseBleApiImpl` with the classes it extends, and `services.SmaBaseBleService` |
+| KaHa messages | `com.coveiot.sdk.ble`: the classes in `api.request`, and `parser.ProtocolParser` |
+| Behavior of the Wave Sigma 3 | `com.coveiot.android.bleabstract`: `bleimpl.WaveSigma3BleApiImpl` with the classes it extends, and `services.LeonardoBleCmdService` |
 | Watch type of the model | `com.coveiot.android.devicemodels.DeviceUtils`, `getDevicePairingResultImage` |
 
 ## Observed on the watch
@@ -300,7 +354,14 @@ Start a recording under *Observations* before, and keep it: it shows both direct
 2. Compare steps and heart rate with the watch, and copy a night of sleep.
 3. Change one setting at a time and look at the watch. Do the time windows of *raise to wake* and *do
    not disturb* have an effect?
-4. *Copy all and clear the watch* comes last.
+4. Open *Clock face*. Does the watch tell a number, and does *Next face* change what it shows?
+5. *Copy all and clear the watch* comes last.
+
+On a Wave Sigma 3:
+
+1. Does *Pair* lead to *Logged in*, with the right battery level, firmware version and time?
+2. Do *Find watch* and *Clock face* work?
+3. Does boAt Crest still work with the watch afterwards?
 
 An entry becomes **Observed** with the raw bytes of request and answer, how they were captured, what
 the user did at that moment, and at least two captures that agree.

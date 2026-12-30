@@ -19,6 +19,7 @@ import { AlarmsScreen } from './src/screens/AlarmsScreen';
 import { DeviceScreen } from './src/screens/DeviceScreen';
 import { DiagnosticsScreen } from './src/screens/DiagnosticsScreen';
 import { DiscoveryScreen } from './src/screens/DiscoveryScreen';
+import { FacesScreen } from './src/screens/FacesScreen';
 import { SettingsScreen } from './src/screens/SettingsScreen';
 import { TodayScreen } from './src/screens/TodayScreen';
 import { TrendsScreen } from './src/screens/TrendsScreen';
@@ -151,6 +152,8 @@ function Shell() {
         );
       case 'alarms':
         return <AlarmsScreen onClose={close} />;
+      case 'faces':
+        return <FacesScreen onClose={close} />;
       case 'settings':
         return <SettingsScreen schedules={watch.schedules} onClose={close} />;
     }

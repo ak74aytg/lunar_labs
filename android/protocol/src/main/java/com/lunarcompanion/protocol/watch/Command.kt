@@ -26,6 +26,7 @@ internal object Key {
   const val ALARM = 0x0210
   const val FIND_PHONE = 0x0213
   const val HEART_RATE_SCHEDULE = 0x0216
+  const val WATCH_FACE = 0x021f
   const val WATER_REMINDER = 0x0221
   const val FIND_WATCH = 0x0234
   const val STRESS_SCHEDULE = 0x0253
@@ -35,13 +36,25 @@ internal object Key {
   const val SESSION = 0x0302
 }
 
+/** Something this app can send. An answer to it has the same key and flag. */
+internal interface Message {
+  val key: Int
+  val flag: Int
+
+  fun encode(): ByteArray
+}
+
 /**
  * A message this app can send. The constructor is private, so the functions below are the complete
  * list. None of them changes firmware, transfers files, resets the watch or switches it off.
  */
 internal class Command
-private constructor(val key: Int, val flag: Int, val data: ByteArray = ByteArray(0)) {
-  fun encode() = Frame(key, flag, data).encode()
+private constructor(
+    override val key: Int,
+    override val flag: Int,
+    val data: ByteArray = ByteArray(0),
+) : Message {
+  override fun encode() = Frame(key, flag, data).encode()
 
   companion object {
     fun pair(id: Int) = Command(Key.IDENTITY, Flag.CREATE, id.toBytes(4))
@@ -65,6 +78,11 @@ private constructor(val key: Int, val flag: Int, val data: ByteArray = ByteArray
         )
 
     fun findWatch() = Command(Key.FIND_WATCH, Flag.UPDATE)
+
+    fun readFace() = Command(Key.WATCH_FACE, Flag.READ)
+
+    /** Shows another clock face that is already on the watch. */
+    fun setFace(number: Int) = Command(Key.WATCH_FACE, Flag.UPDATE, bytesOf(number))
 
     fun readRecords(type: HealthType) = Command(type.key, Flag.READ)
 

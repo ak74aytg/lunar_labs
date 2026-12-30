@@ -32,6 +32,8 @@ export type WatchState = {
   battery?: number | null;
   firmware?: string | null;
   canBeFound: boolean;
+  /** This app can copy measurements, and change alarms and settings. */
+  hasRecordsAndSettings: boolean;
   /** The settings this watch has. */
   schedules: ScheduleSetting[];
   /** The kind of measurement being copied right now. */
@@ -39,6 +41,13 @@ export type WatchState = {
   /** The watch is looking for this phone, which rings. */
   ringing: boolean;
   error?: string | null;
+};
+
+export type Faces = {
+  /** The clock face the watch shows. */
+  current: number;
+  /** All that can be chosen. Missing if the watch only tells the current one. */
+  ids?: number[] | null;
 };
 
 export type CopyResult = { received: number; added: number };

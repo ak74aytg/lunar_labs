@@ -7,6 +7,7 @@ const NO_WATCH: WatchState = {
   phase: 'OFFLINE',
   paired: false,
   canBeFound: false,
+  hasRecordsAndSettings: false,
   schedules: [],
   ringing: false,
 };
